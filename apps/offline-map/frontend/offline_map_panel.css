@@ -1,0 +1,38 @@
+/* This page used to have its own bespoke `.om-card`/`.om-card__title`/
+   `.om-card__actions`/`.om-form` -- a bare `<h2>`/`<p>` page title
+   (core's generic `.plugin-page` fallback) plus a card class that
+   happened to reuse `--auth-card-*` tokens directly, rather than the
+   real `.cfg-card`/`.cfg-card__head`/`.cfg-form` classes those tokens
+   actually belong to. Switched to the real shared ones (same convention
+   OLED Display and Configuration -> Peripherals now use) so this page
+   reads as part of the same app instead of a one-off with a
+   coincidentally-similar look. `.section` defaults to `overflow: hidden`
+   (dashboard.css) and `.plugin-page` was quietly supplying this page's
+   only scroll behavior -- opted back in directly, same convention
+   `lorawan.css` uses for its own pages. */
+.section[data-section="offline-map"] {
+    overflow-y: auto;
+}
+
+.om-page__intro {
+    margin: 0 0 16px;
+    color: var(--text-secondary);
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.om-log {
+    margin-top: 10px;
+    padding: 10px 12px;
+    max-height: 220px;
+    overflow-y: auto;
+    background: var(--bg-inset);
+    border: 1px solid var(--hairline);
+    border-radius: 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+    white-space: pre-wrap;
+    word-break: break-all;
+}

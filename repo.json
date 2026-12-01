@@ -1,0 +1,380 @@
+{
+  "meshpoint_repo": 1,
+  "name": "meshpoint-plugins",
+  "plugins": [
+    {
+      "id": "acars",
+      "kind": "app",
+      "path": "apps/acars",
+      "version": "1.2.1",
+      "meshpoint_api": 1,
+      "provides": [
+        "listener",
+        "routes",
+        "hook"
+      ],
+      "description": "Aircraft VHF datalink (ACARS) decoding via acarsdec + libacars",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/f00b4r0/acarsdec",
+      "has_setup": true,
+      "hook_host": "rtlsdr"
+    },
+    {
+      "id": "adsb",
+      "kind": "app",
+      "path": "apps/adsb",
+      "version": "1.2.0",
+      "meshpoint_api": 1,
+      "provides": [
+        "listener",
+        "routes",
+        "hook"
+      ],
+      "description": "Live ADS-B (1090 MHz) air traffic tracking via dump1090 -- aircraft table plus a live map",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/MalcolmRobb/dump1090",
+      "has_setup": true,
+      "hook_host": "rtlsdr"
+    },
+    {
+      "id": "bluetooth-scanner",
+      "kind": "app",
+      "path": "apps/bluetooth-scanner",
+      "version": "0.2.3",
+      "meshpoint_api": 1,
+      "provides": [
+        "listener",
+        "routes",
+        "sidebar"
+      ],
+      "description": "Generic nearby-BLE-device radar: Start/Stop scan, live sortable table of every advertising Bluetooth LE device in range (address, name, vendor, RSSI, last seen), with manufacturer, services and address type per device from an offline vendor database.",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/javastraat/meshpoint-plugins",
+      "has_setup": true
+    },
+    {
+      "id": "dab",
+      "kind": "app",
+      "path": "apps/dab",
+      "version": "1.2.0",
+      "meshpoint_api": 1,
+      "provides": [
+        "listener",
+        "routes",
+        "hook"
+      ],
+      "description": "DAB/DAB+ digital radio via welle-cli -- channel scan, live tuning/playback, and per-channel display names",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/AlbrechtL/welle.io",
+      "has_setup": true,
+      "hook_host": "rtlsdr"
+    },
+    {
+      "id": "dapnet",
+      "kind": "app",
+      "path": "apps/dapnet",
+      "version": "1.0.0",
+      "meshpoint_api": 1,
+      "provides": [
+        "capture",
+        "protocol",
+        "routes",
+        "sidebar",
+        "topbar"
+      ],
+      "description": "DAPNET/POCSAG amateur-radio paging via a companion board (pocsag_companion) over USB serial -- Recent Pages, Capcodes, Send, and Settings tabs, plus its own capture source and protocol registered with the core pipeline",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://hampager.de",
+      "has_setup": true
+    },
+    {
+      "id": "hello-world-github",
+      "kind": "app",
+      "path": "apps/hello-world-github",
+      "version": "0.0.1",
+      "meshpoint_api": 1,
+      "provides": [
+        "sidebar"
+      ],
+      "description": "Minimal example plugin: a top-level sidebar page that just says hello. Reference for the sidebar-page seam -- see docs/PLUGINS.md.",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/KMX415/meshpoint",
+      "has_setup": false
+    },
+    {
+      "id": "hello-world-github-hook",
+      "kind": "app",
+      "path": "apps/hello-world-github-hook",
+      "version": "0.0.1",
+      "meshpoint_api": 1,
+      "provides": [
+        "hook"
+      ],
+      "description": "Minimal example plugin: injects a message into the Hello World page instead of owning a page of its own. Reference for the hook seam -- see docs/PLUGINS.md.",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/KMX415/meshpoint",
+      "has_setup": false,
+      "hook_host": "hello-world-github"
+    },
+    {
+      "id": "offline-map",
+      "kind": "app",
+      "path": "apps/offline-map",
+      "version": "0.1.3",
+      "meshpoint_api": 1,
+      "provides": [
+        "sidebar",
+        "routes"
+      ],
+      "description": "Download OpenStreetMap tiles for offline use. Builds and manages Cyclenerd/offline-map-tile-downloader (vendored at offline-map-src/) as a subprocess with its own web UI for picking a download area.",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/Cyclenerd/offline-map-tile-downloader",
+      "has_setup": true
+    },
+    {
+      "id": "oled-display",
+      "kind": "app",
+      "path": "apps/oled-display",
+      "version": "0.1.7",
+      "meshpoint_api": 1,
+      "provides": [
+        "service",
+        "routes",
+        "sidebar"
+      ],
+      "description": "Drives a small I2C status OLED (SSD1306-family) with a boot logo then live device status -- IP address, which capture sources are actually running, uptime. Auto-blanks after a configurable timeout to avoid burn-in. Settings page shows a live preview of exactly what's on the physical screen.",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/javastraat/meshpoint-plugins",
+      "has_setup": true
+    },
+    {
+      "id": "p2000",
+      "kind": "app",
+      "path": "apps/p2000",
+      "version": "1.2.0",
+      "meshpoint_api": 1,
+      "provides": [
+        "listener",
+        "routes",
+        "hook"
+      ],
+      "description": "Dutch emergency dispatch (P2000, FLEX on 169.65 MHz) decoding via rtl_fm + multimon-ng",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/EliasOenal/multimon-ng",
+      "has_setup": true,
+      "hook_host": "rtlsdr"
+    },
+    {
+      "id": "pagers",
+      "kind": "app",
+      "path": "apps/pagers",
+      "version": "1.2.0",
+      "meshpoint_api": 1,
+      "provides": [
+        "listener",
+        "routes",
+        "hook"
+      ],
+      "description": "POCSAG512/1200/2400 pager decoding on 172.45 MHz via rtl_fm + multimon-ng",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/EliasOenal/multimon-ng",
+      "has_setup": true,
+      "hook_host": "rtlsdr"
+    },
+    {
+      "id": "pocsag",
+      "kind": "app",
+      "path": "apps/pocsag",
+      "version": "1.2.0",
+      "meshpoint_api": 1,
+      "provides": [
+        "listener",
+        "routes",
+        "hook"
+      ],
+      "description": "POCSAG512/1200/2400 pager decoding on 439.9875 MHz via rtl_fm + multimon-ng",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/EliasOenal/multimon-ng",
+      "has_setup": true,
+      "hook_host": "rtlsdr"
+    },
+    {
+      "id": "radio",
+      "kind": "app",
+      "path": "apps/radio",
+      "version": "1.0.2",
+      "meshpoint_api": 1,
+      "provides": [
+        "listener",
+        "routes",
+        "hook"
+      ],
+      "description": "FM/AM/SSB broadcast & utility radio listener via rtl_fm + ffmpeg, with RDS on FM via redsea -- Digital and Analogue display skins, a preset stations picker, and a Web Audio VU meter",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/javastraat/meshpoint-plugins",
+      "has_setup": true,
+      "hook_host": "rtlsdr"
+    },
+    {
+      "id": "raspberry-network",
+      "kind": "app",
+      "path": "apps/raspberry-network",
+      "version": "0.1.1",
+      "meshpoint_api": 1,
+      "provides": [
+        "routes",
+        "sidebar"
+      ],
+      "description": "Scan for WiFi networks and switch the Pi's WiFi connection from the dashboard -- no shell needed. A Network tab shows the wired (eth0) connection's own status alongside it. Uses NetworkManager (nmcli), already installed on Bookworm-era Raspberry Pi OS. Read-only status is always available; scanning and connecting are admin-only.",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/javastraat/meshpoint-plugins",
+      "has_setup": false
+    },
+    {
+      "id": "reticulum",
+      "kind": "app",
+      "path": "apps/reticulum",
+      "version": "1.1.6",
+      "meshpoint_api": 1,
+      "provides": [
+        "service",
+        "routes",
+        "sidebar",
+        "topbar"
+      ],
+      "description": "Native Reticulum/LXMF messaging -- meshpoint's own LXMF delivery destination on the local rnsd shared instance, the peer roster built from announces, the Reticulum page (Peers/Messages/Send/Settings) and a compact topbar pill.",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://reticulum.network",
+      "has_setup": true
+    },
+    {
+      "id": "reticulum-browser",
+      "kind": "app",
+      "path": "apps/reticulum-browser",
+      "version": "0.1.1",
+      "meshpoint_api": 1,
+      "provides": [
+        "sidebar"
+      ],
+      "description": "A full multi-tab NomadNet browser for Reticulum -- tabs, address bar, back/forward/reload, favourites (shared with the Reticulum page's own Browse tab and the Reticulum Dashboard's quick-browse modal), a raw/rendered view toggle, and keyboard shortcuts. Feature set inspired by fr33n0w's rBrowser (see homepage); this is a clean-room implementation for Meshpoint's own plugin architecture, not a code port -- full credit in README.md. Requires the reticulum plugin enabled.",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/fr33n0w/rBrowser",
+      "has_setup": false,
+      "requires": "reticulum"
+    },
+    {
+      "id": "reticulum-call",
+      "kind": "app",
+      "path": "apps/reticulum-call",
+      "version": "0.1.0",
+      "meshpoint_api": 1,
+      "provides": [
+        "hook"
+      ],
+      "description": "Voice calls over Reticulum -- a Call tab on the Reticulum page, Codec2 encoded, browser to browser. Backend byte-pipe lives in the reticulum plugin itself (same RNS identity as LXMF delivery); this plugin is the call UI + Codec2 WASM only.",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/javastraat/meshpoint-plugins",
+      "has_setup": false,
+      "hook_host": "reticulum",
+      "requires": "reticulum"
+    },
+    {
+      "id": "reticulum-dashboard",
+      "kind": "app",
+      "path": "apps/reticulum-dashboard",
+      "version": "1.0.2",
+      "meshpoint_api": 1,
+      "provides": [
+        "sidebar"
+      ],
+      "description": "A live, standalone view of Reticulum activity -- stat cards, a telemetry map of located peers, a live peer list, and a flashing real-time announce ticker. Companion to the reticulum plugin's own Peers/Messages/Settings page; requires reticulum enabled to show data.",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://reticulum.network",
+      "has_setup": false,
+      "requires": "reticulum"
+    },
+    {
+      "id": "reticulum-repeaters",
+      "kind": "app",
+      "path": "apps/reticulum-repeaters",
+      "version": "0.1.1",
+      "meshpoint_api": 1,
+      "provides": [
+        "service",
+        "routes",
+        "sidebar"
+      ],
+      "description": "Monitor your own ScotMesh microReticulum repeaters over NomadNet: battery, radio (noise, RSSI/SNR, airtime), health (RAM, link pool, restarts), sensors, neighbours and routes, with trends. Only repeaters you add are ever polled. Requires the reticulum plugin.",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/javastraat/meshpoint-plugins",
+      "has_setup": false,
+      "requires": "reticulum"
+    },
+    {
+      "id": "reticulum-scraper",
+      "kind": "app",
+      "path": "apps/reticulum-scraper",
+      "version": "0.1.0",
+      "meshpoint_api": 1,
+      "provides": [
+        "hook"
+      ],
+      "description": "Scrape a website into Micron pages a hosted Reticulum node can serve with zero internet -- the offline-emergency-reference use case (e.g. a first-aid wiki). A form takes a source URL and a short name; the result lands under node_pages_dir/<name>/, browsable at :/page/<name>/index.mu.",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/javastraat/meshpoint-plugins",
+      "has_setup": false,
+      "hook_host": "reticulum"
+    },
+    {
+      "id": "rtl433",
+      "kind": "app",
+      "path": "apps/rtl433",
+      "version": "1.2.0",
+      "meshpoint_api": 1,
+      "provides": [
+        "listener",
+        "routes",
+        "hook"
+      ],
+      "description": "Generic RTL-SDR OOK/FSK decoder (rtl_433) -- weather stations, TPMS, remote sensors, and hundreds of other 433/315/868 MHz devices",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/merbanan/rtl_433",
+      "has_setup": true,
+      "hook_host": "rtlsdr"
+    },
+    {
+      "id": "rtlsdr",
+      "kind": "app",
+      "path": "apps/rtlsdr",
+      "version": "0.1.0",
+      "meshpoint_api": 1,
+      "provides": [
+        "sidebar"
+      ],
+      "description": "The RTL-SDR host page -- every RTL-SDR plugin (Radio, DAB+, P2000, Pagers, POCSAG, RTL433, ADS-B, ACARS) hooks its own tab into this page via the 'hook' seam instead of owning a page of its own.",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/javastraat/meshpoint-plugins",
+      "has_setup": true
+    }
+  ],
+  "themes": [
+    {
+      "id": "github-dark-theme",
+      "kind": "theme",
+      "path": "themes/github-dark-theme",
+      "version": "1.0.0",
+      "description": "GitHub's dark default, calm and neutral.",
+      "author": "GitHub Primer",
+      "homepage": "https://primer.style/"
+    },
+    {
+      "id": "github-light-theme",
+      "kind": "theme",
+      "path": "themes/github-light-theme",
+      "version": "1.0.0",
+      "description": "GitHub's light default, calm and neutral.",
+      "author": "GitHub Primer",
+      "homepage": "https://primer.style/"
+    }
+  ]
+}

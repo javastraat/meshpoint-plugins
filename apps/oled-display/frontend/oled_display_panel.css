@@ -1,0 +1,79 @@
+/* This page used to have its own bespoke `.oled-card`/`.oled-card__title`
+   card chrome and a bare `<h2>`/`<p>` page title (core's generic
+   `.plugin-page` fallback styling) -- visibly different from every other
+   settings-shaped page in the app. Switched to the real shared classes
+   instead (`.lw-panel__head`/`.lw-panel__title` for the title,
+   `.cfg-card`/`.cfg-card__head`/`.cfg-form`/`.cfg-row`/
+   `.cfg-field--narrow` for the cards, the exact same ones Configuration
+   -> Peripherals' own Fan/Status LED/User Button cards use) so this page
+   reads as part of the same app instead of a one-off. `.section` defaults
+   to `overflow: hidden` (dashboard.css) and `.plugin-page` was quietly
+   supplying this page's only scroll behavior -- opted back in directly,
+   same convention `lorawan.css` uses for its own pages. */
+.section[data-section="oled-display"] {
+    overflow-y: auto;
+}
+
+.oled-page__intro {
+    margin: 0 0 16px;
+    color: var(--text-secondary);
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.oled-preview {
+    /* Deliberately hardcoded black, not a theme token -- this represents
+       the real physical OLED, which is black regardless of dashboard
+       theme. Don't "fix" this one to --bg-card. */
+    display: flex;
+    justify-content: center;
+    padding: 12px;
+    background: #000;
+    border: 1px solid var(--border, #333);
+    border-radius: 4px;
+}
+
+.oled-preview img {
+    image-rendering: pixelated;
+    max-width: 100%;
+    width: 256px;
+}
+
+.oled-blanked-note {
+    margin: 10px 0 0;
+    font-size: 0.85rem;
+    opacity: 0.8;
+}
+
+.oled-preview-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.oled-current-page {
+    font-size: 0.85rem;
+    opacity: 0.8;
+}
+
+/* Settings used to be one card with eight fields, which -- sitting in a
+   2-item `.cfg-section--grid` next to Live preview -- got a much wider
+   column than Peripherals' own Fan/User Button cards ever get (those
+   share a grid with four similarly-sized cards, not two very
+   differently-shaped ones), so `.cfg-row`'s auto-fit spread every
+   narrow field into one very wide row with long labels wrapping over
+   lone 140px inputs. Split into "Hardware" (I2C address/controller --
+   physical wiring, set once per board) and "Settings" (everything
+   behavioural -- on/off, timing, rotation), matching how Peripherals
+   itself splits Fan/LED/Button into separate cards rather than one
+   giant form. Both still submit together as one PUT
+   /api/oled-display/settings call (`oled_display_panel.js`'s `_save()`
+   is unchanged) -- kept in a single `<form>` wrapping both `.cfg-card`s
+   rather than duplicating fields across two real forms, with
+   `display: contents` so the form itself doesn't become its own grid
+   cell and break the three cards (Live preview/Hardware/Settings) out
+   of the same `.cfg-section--grid` row. */
+.oled-settings-form {
+    display: contents;
+}

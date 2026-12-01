@@ -1,0 +1,114 @@
+/* Bluetooth Scanner plugin page.
+ *
+ * Deliberately small: the table/panel/drawer chrome comes from core
+ * CSS already loaded site-wide (lorawan.css's .lw-*, node_drawer.css's
+ * .nd-*) -- same reuse-not-recreate approach the Reticulum plugin's
+ * own frontend takes. Only what's genuinely new here gets its own
+ * rule: this table's own column widths (table-layout: fixed needs an
+ * explicit width per column; lorawan.css only defines col-* widths for
+ * its own .lw-table--devices/--packets variants), and the sortable
+ * column-header indicators (LoRaWAN's own tables aren't user-sortable,
+ * so there's no existing class for that).
+ */
+
+/* This page used core's generic `.plugin-page` wrapper (free padding +
+ * typography for a minimal plugin, dashboard.css) stacked on top of
+ * `.lw-panel__head`'s own clamp() side padding, which is meant for
+ * pages built the "real" lorawan.css way -- doubling the horizontal
+ * inset and making this page's title/cards sit visibly further right
+ * than LoRaWAN/Reticulum's. Dropped `.plugin-page` from the markup;
+ * `.section` defaults to `overflow: hidden` (dashboard.css), so this
+ * page needs its own scroll opt-in the same way lorawan.css's own
+ * `.section[data-section="lorawan"]` etc. do. */
+.section[data-section="bluetooth-scanner"] {
+    overflow-y: auto;
+}
+
+/* Same layout as lorawan.css's own .lw-stats (flex row, same gap and
+ * padding) but WITHOUT its `.stat-card { flex: 1 }` override -- that
+ * override stretches every card to fill the row evenly, which reads
+ * fine across Reticulum's five cards but blows up our two into two
+ * oversized, mostly-empty boxes. Leaving `.stat-card` at its own base
+ * rule (flex: 0 0 auto, dashboard.css) gives compact, natural-width
+ * cards regardless of how many there are. */
+.bts-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 4px clamp(16px, 3vw, 32px) 16px;
+}
+/* On a Meshpoint with the shared plugin-page look (css/plugin_pages.css) the
+ * page itself has the side padding, and .lw-stats loses its own there; do the
+ * same so the cards line up with the title. */
+.section[data-plugin-page] .bts-stats { padding: 0 0 20px; }
+
+.lw-table--bluetooth col.col-id   { width: 160px; }
+.lw-table--bluetooth col.col-name { width: auto; }
+.lw-table--bluetooth col.col-vendor { width: 28%; }
+.lw-table--bluetooth col.col-rssi { width: 90px; }
+.lw-table--bluetooth col.col-time { width: 100px; }
+
+.bts-sortable {
+    cursor: pointer;
+    user-select: none;
+}
+
+.bts-sortable:hover {
+    color: var(--accent-cyan);
+}
+
+.bts-sort--asc::after {
+    content: " \25B2";
+}
+
+.bts-sort--desc::after {
+    content: " \25BC";
+}
+
+.bts-status--live {
+    color: var(--accent-green);
+}
+
+.bts-error {
+    color: var(--accent-red);
+    margin: 0 clamp(16px, 3vw, 32px);
+}
+
+/* Vendor info + "hide stale" toolbar (2026-10) */
+.bts-toggle {
+    display: inline-flex;
+    text-transform: none;
+    letter-spacing: normal;
+    font-weight: 400;
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+.bts-toggle input { margin: 0; cursor: pointer; }
+.bts-db-value { font-size: 1rem; }
+.bts-db .bts-link { text-transform: none; letter-spacing: normal; }
+.bts-link {
+    appearance: none;
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    color: var(--accent-cyan);
+    cursor: pointer;
+}
+.bts-link:hover { text-decoration: underline; }
+.bts-link:disabled { opacity: 0.5; cursor: default; }
+.bts-vendor {
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.bts-muted { color: var(--text-muted); font-size: 0.85em; }
+.bts-hex {
+    font-size: 0.78em;
+    word-break: break-all;
+    white-space: normal;
+}
