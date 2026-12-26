@@ -1,0 +1,407 @@
+"""Background service: reads the gateways and asks repeaters for their page.
+
+Two very different costs, kept apart on purpose:
+
+* Reading a gateway (``/status``, ``/api/telemetry/overview`` and the page it
+  already has) is network only. Every ``poll_interval_s``.
+* Asking a Wijk for its page makes the gateway and the Wijk (and any repeater
+  in between) transmit on LoRa, inside a legal duty cycle. Only on "Ask now"
+  (once a minute per Wijk at most) or by itself every ``auto_ask_minutes``
+  (an hour or more), for repeaters only, and through one gateway.
+
+All times inside are monotonic, and the page gets ages instead of times: a Pi
+without a clock battery can jump in time after boot.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from . import state
+from .client import GatewayClient, GatewayError
+from .page_parser import parse_page
+
+logger = logging.getLogger(__name__)
+
+ASK_COOLDOWN_S = 60          # per Wijk, whoever asks
+ASK_TIMEOUT_S = 25           # an answer over a few hops takes seconds
+ASK_CHECK_S = 2
+AUTO_ASK_START_DELAY_S = 120  # a restarting Meshpoint must not keep the radio busy
+AUTO_ASK_MAX_WIJK_AGE_S = 1800  # not heard for half an hour: asking is a waste
+OFFLINE_AFTER_FAILURES = 2
+PAGE_KEEP_S = 7 * 86400
+
+_MAC = re.compile(r"^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$")
+
+_STATUS_TEXT = ("version", "nodeName", "myMac", "ip", "channel", "clusterName", "lastEvent")
+_STATUS_NUMBERS = (
+    "role", "loraBand", "wifiChannel", "tx", "rx", "loraTx", "loraRx", "lastLoRaRssi",
+    "fwdMesh", "fwdLoRa", "roamingForwarded", "emergency112", "lat", "lon",
+)
+_STATUS_FLAGS = (
+    "wifiConnected", "mqttConnected", "standaloneCoordinator", "clusterMode",
+    "loraWtwEnabled", "allowRoaming",
+)
+
+
+class AskError(Exception):
+    """An "Ask now" that can't be done: HTTP status + message for the page."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def _number(value: Any) -> int | float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value if value == value and abs(value) < 1e15 else None   # no NaN / inf
+
+
+def _text(value: Any, limit: int = 80) -> str:
+    return value[:limit] if isinstance(value, str) else ""
+
+
+def _mac(value: Any) -> str:
+    text = _text(value, 17).upper()
+    return text if _MAC.match(text) and text not in ("00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF") else ""
+
+
+def _entries(value: Any) -> list[dict]:
+    return [x for x in value if isinstance(x, dict)][:200] if isinstance(value, list) else []
+
+
+def clean_status(raw: dict) -> dict:
+    out: dict = {key: _text(raw.get(key)) for key in _STATUS_TEXT}
+    out.update({key: _number(raw.get(key)) for key in _STATUS_NUMBERS})
+    out.update({key: raw.get(key) is True for key in _STATUS_FLAGS})
+    return out
+
+
+def clean_clients(raw: dict) -> list[dict]:
+    return [
+        {
+            "mac": _mac(c.get("mac")), "name": _text(c.get("name")),
+            "roaming": c.get("isRoaming") is True, "via": _mac(c.get("viaWijkMac")),
+            "firmware": _text(c.get("fwVersion")), "messages": _number(c.get("msgs")),
+            "age_sec": _number(c.get("ageSec")) or 0,
+        }
+        for c in _entries(raw.get("activeClients")) if _mac(c.get("mac"))
+    ]
+
+
+def clean_wijks(raw: dict) -> list[dict]:
+    return [
+        {
+            "mac": _mac(w.get("wijkMac")), "name": _text(w.get("name")),
+            "role": _text(w.get("role"), 12), "next_hop": _mac(w.get("nextHopMac")),
+            "clients": _number(w.get("clients")), "hops": _number(w.get("hops")),
+            "rssi": _number(w.get("rssi")), "lat": _number(w.get("lat")), "lon": _number(w.get("lon")),
+            "age_sec": _number(w.get("ageSec")) or 0,
+        }
+        for w in _entries(raw.get("knownWijks")) if _mac(w.get("wijkMac"))
+    ]
+
+
+@dataclass
+class _Gateway:
+    config: dict
+    client: Any
+    status: dict = field(default_factory=dict)
+    clients: list[dict] = field(default_factory=list)
+    wijks: list[dict] = field(default_factory=list)
+    uptime_sec: int | float | None = None
+    read_at: float | None = None        # last good answer
+    failures: int = 0
+    error: str = ""
+    asking: bool = False
+    looked_up: set[str] = field(default_factory=set)   # pages fetched from its memory
+
+    @property
+    def online(self) -> bool:
+        return self.read_at is not None and self.failures < OFFLINE_AFTER_FAILURES
+
+    @property
+    def label(self) -> str:
+        return self.config["name"] or self.status.get("nodeName") or self.config["url"]
+
+
+class UniversalMeshService:
+    def __init__(
+        self, client_factory: Callable[..., Any] = GatewayClient,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._client_factory = client_factory
+        self._clock = clock
+        self._gateways: dict[str, _Gateway] = {}
+        self._pages: dict[str, dict] = {}     # Wijk MAC -> {text, parsed, at, via}
+        self._asks: dict[str, dict] = {}      # Wijk MAC -> {state, error, at, auto, via}
+        self._tasks: set[asyncio.Task] = set()
+        self._loop_task: asyncio.Task | None = None
+        self._wake = asyncio.Event()
+        self._started_at = clock()
+
+    # -- life cycle ---------------------------------------------------------
+
+    async def start(self) -> None:
+        self._started_at = self._clock()
+        self._sync_gateways()
+        self._loop_task = asyncio.create_task(self._run(), name="universalmesh-poll")
+
+    async def stop(self) -> None:
+        tasks = [t for t in (self._loop_task, *self._tasks) if t is not None]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        self._loop_task = None
+
+    def reload(self) -> None:
+        """Settings changed: use them now."""
+        self._sync_gateways()
+        self._wake.set()
+
+    async def _run(self) -> None:
+        while True:
+            self._wake.clear()
+            try:
+                await self.poll_once()
+            except Exception:  # noqa: BLE001 -- the loop must survive anything
+                logger.exception("universalmesh: poll failed")
+            try:
+                await asyncio.wait_for(self._wake.wait(), state.poll_interval_s())
+            except (TimeoutError, asyncio.TimeoutError):
+                pass
+
+    def _sync_gateways(self) -> None:
+        wanted = {g["url"]: g for g in state.gateways()}
+        for url in list(self._gateways):
+            if url not in wanted:
+                del self._gateways[url]
+        ordered: dict[str, _Gateway] = {}
+        for url, config in wanted.items():
+            known = self._gateways.get(url)
+            if known is None:
+                known = _Gateway(config, self._client_factory(
+                    url, config.get("username", ""), config.get("password", "")))
+            known.config = config
+            ordered[url] = known
+        self._gateways = ordered
+
+    # -- reading (network only) --------------------------------------------
+
+    async def poll_once(self) -> None:
+        await asyncio.gather(*(self._read(g) for g in list(self._gateways.values())))
+        self._forget_old_pages()
+        self._auto_ask()
+
+    async def _read(self, gateway: _Gateway) -> None:
+        try:
+            raw = await asyncio.to_thread(gateway.client.status)
+            if "nodeName" not in raw or "myMac" not in raw:
+                raise GatewayError("The answer is not from a UniversalMesh gateway")
+        except GatewayError as exc:
+            gateway.failures += 1
+            gateway.error = str(exc)
+            return
+        gateway.status = clean_status(raw)
+        gateway.clients = clean_clients(raw)
+        gateway.wijks = clean_wijks(raw)
+        gateway.read_at = self._clock()
+        gateway.failures = 0
+        gateway.error = ""
+        try:
+            overview = await asyncio.to_thread(gateway.client.overview)
+            gateway.uptime_sec = _number(overview.get("uptimeSec"))
+        except GatewayError:
+            gateway.uptime_sec = None     # older firmware: the rest still works
+        for wijk in gateway.wijks:
+            if wijk["mac"] not in gateway.looked_up:
+                await self._look_up_page(gateway, wijk["mac"])
+
+    async def _look_up_page(self, gateway: _Gateway, mac: str) -> None:
+        """Take over a page the gateway already has, e.g. after a restart here."""
+        try:
+            page = await asyncio.to_thread(gateway.client.stored_page, mac)
+        except GatewayError:
+            return
+        gateway.looked_up.add(mac)
+        if page:
+            self._store_page(gateway, mac, page)
+
+    def _store_page(self, gateway: _Gateway, mac: str, page: dict) -> None:
+        at = self._clock() - page["age_sec"]
+        known = self._pages.get(mac)
+        if known and known["at"] >= at:
+            return
+        self._pages[mac] = {
+            "text": page["text"], "parsed": parse_page(page["text"]), "at": at, "via": gateway.label,
+        }
+
+    def _forget_old_pages(self) -> None:
+        now = self._clock()
+        for mac in [m for m, p in self._pages.items() if now - p["at"] > PAGE_KEEP_S]:
+            del self._pages[mac]
+
+    # -- asking (LoRa airtime) ---------------------------------------------
+
+    def _routes(self, mac: str) -> list[tuple[_Gateway, dict]]:
+        """The gateways that know this Wijk, best way first."""
+        found = [
+            (g, w) for g in self._gateways.values() if g.online
+            for w in g.wijks if w["mac"] == mac
+        ]
+        return sorted(found, key=lambda x: (
+            x[1]["hops"] if x[1]["hops"] is not None else 99, -(x[1]["rssi"] or -999)))
+
+    def _cooldown_left(self, mac: str) -> int:
+        ask = self._asks.get(mac)
+        if not ask:
+            return 0
+        return max(0, int(ASK_COOLDOWN_S - (self._clock() - ask["at"]) + 0.999))
+
+    def ask(self, mac: str, *, auto: bool = False) -> None:
+        """Ask a Wijk for its status page; the answer is collected in the background."""
+        mac = _mac(mac)
+        if not mac:
+            raise AskError(400, "That is not a Wijk address")
+        routes = self._routes(mac)
+        if not routes:
+            raise AskError(409, "No gateway that is online knows this Wijk right now")
+        if left := self._cooldown_left(mac):
+            raise AskError(429, f"This Wijk was just asked. Try again in {left} seconds")
+        free = [g for g, _w in routes if not g.asking]
+        if not free:
+            raise AskError(409, "The gateway is still waiting for another Wijk")
+        gateway = free[0]
+        gateway.asking = True
+        self._asks[mac] = {
+            "state": "asking", "error": "", "at": self._clock(), "auto": auto, "via": gateway.label,
+        }
+        task = asyncio.create_task(self._collect(gateway, mac), name="universalmesh-ask")
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _collect(self, gateway: _Gateway, mac: str) -> None:
+        ask = self._asks[mac]
+        try:
+            sent_at = self._clock()
+            if not await asyncio.to_thread(gateway.client.request_page, mac):
+                ask.update(state="failed", error="The gateway could not send it (LoRa off, or its airtime is used up)")
+                return
+            while self._clock() - sent_at < ASK_TIMEOUT_S:
+                await asyncio.sleep(ASK_CHECK_S)
+                try:
+                    page = await asyncio.to_thread(gateway.client.stored_page, mac)
+                except GatewayError:
+                    continue              # one missed check is no reason to stop
+                if page and page["age_sec"] <= self._clock() - sent_at:
+                    self._store_page(gateway, mac, page)
+                    ask.update(state="answered")
+                    return
+            ask.update(state="no_answer", error="No answer. It can be out of range or off")
+        except GatewayError as exc:
+            ask.update(state="failed", error=str(exc))
+        except Exception:  # noqa: BLE001
+            logger.exception("universalmesh: asking %s failed", mac)
+            ask.update(state="failed", error="Something went wrong, see the Meshpoint log")
+        finally:
+            gateway.asking = False
+            if ask["state"] == "asking":       # cancelled
+                ask.update(state="failed", error="Stopped")
+
+    def _auto_ask(self) -> None:
+        minutes = state.auto_ask_minutes()
+        now = self._clock()
+        if not minutes or now - self._started_at < AUTO_ASK_START_DELAY_S:
+            return
+        for wijk in self._merged_wijks():
+            if not wijk["is_repeater"] or not wijk["routes"]:
+                continue
+            if wijk["routes"][0]["age_sec"] > AUTO_ASK_MAX_WIJK_AGE_S:
+                continue
+            page, ask = self._pages.get(wijk["mac"]), self._asks.get(wijk["mac"])
+            last = max((x["at"] for x in (page, ask) if x), default=None)
+            if last is not None and now - last < minutes * 60:
+                continue
+            try:
+                self.ask(wijk["mac"], auto=True)
+            except AskError as exc:
+                logger.debug("universalmesh: %s not asked: %s", wijk["mac"], exc)
+                continue
+            return        # one per round, so that several repeaters don't answer at once
+
+    # -- for the page -------------------------------------------------------
+
+    def _merged_wijks(self) -> list[dict]:
+        """Every Wijk once, whichever gateways know it."""
+        now = self._clock()
+        merged: dict[str, dict] = {}
+        for gateway in self._gateways.values():
+            if gateway.read_at is None:
+                continue
+            for wijk in gateway.wijks:
+                merged.setdefault(wijk["mac"], {
+                    "mac": wijk["mac"], "name": wijk["name"], "role": wijk["role"], "routes": [],
+                })
+        for mac, page in self._pages.items():
+            if mac not in merged:     # not known any more, but its last page still tells something
+                merged[mac] = {"mac": mac, "name": page["parsed"].get("name", ""), "role": "", "routes": []}
+        for mac, wijk in merged.items():
+            wijk["routes"] = [
+                {
+                    "gateway": g.label, "hops": w["hops"], "rssi": w["rssi"],
+                    "age_sec": int(w["age_sec"] + now - (g.read_at or now)),
+                }
+                for g, w in self._routes(mac)
+            ]
+            page = self._pages.get(mac)
+            wijk["is_repeater"] = wijk["role"] == "WTW-RPT" or (
+                not wijk["role"] and bool(page) and "(WTW repeater)" in page["text"].split("\n")[0])
+        return sorted(merged.values(), key=lambda w: (not w["is_repeater"], w["name"].lower(), w["mac"]))
+
+    def snapshot(self) -> dict:
+        now = self._clock()
+        gateways = []
+        for url, gateway in self._gateways.items():
+            since = None if gateway.read_at is None else now - gateway.read_at
+            gateways.append({
+                "url": url, "name": gateway.label, "online": gateway.online,
+                "error": gateway.error, "last_ok_sec": None if since is None else int(since),
+                "uptime_sec": None if gateway.uptime_sec is None or since is None
+                else int(gateway.uptime_sec + (since if gateway.online else 0)),
+                "status": gateway.status,
+                "clients": [{**c, "age_sec": int(c["age_sec"] + (since or 0))} for c in gateway.clients],
+                "wijks": [{**w, "age_sec": int(w["age_sec"] + (since or 0))} for w in gateway.wijks],
+            })
+        wijks = []
+        for wijk in self._merged_wijks():
+            page, ask = self._pages.get(wijk["mac"]), self._asks.get(wijk["mac"])
+            wijks.append({
+                **wijk,
+                "page": None if not page else {
+                    "text": page["text"], "parsed": page["parsed"], "via": page["via"],
+                    "age_sec": int(now - page["at"]),
+                },
+                "ask": None if not ask else {
+                    "state": ask["state"], "error": ask["error"], "auto": ask["auto"],
+                    "age_sec": int(now - ask["at"]),
+                },
+                "cooldown_sec": self._cooldown_left(wijk["mac"]),
+            })
+        return {"gateways": gateways, "wijks": wijks, "auto_ask_minutes": state.auto_ask_minutes()}
+
+    def summary(self) -> dict:
+        """The little that the topbar chip needs."""
+        gateways = list(self._gateways.values())
+        online = [g for g in gateways if g.online]
+        return {
+            "configured": len(gateways), "online": len(online),
+            "name": gateways[0].label if len(gateways) == 1 else "",
+            "wijks": len({w["mac"] for g in online for w in g.wijks}),
+        }

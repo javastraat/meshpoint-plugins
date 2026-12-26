@@ -355,6 +355,23 @@
       "author": "Einstein PD2EMC",
       "homepage": "https://github.com/javastraat/meshpoint-plugins",
       "has_setup": true
+    },
+    {
+      "id": "universalmesh",
+      "kind": "app",
+      "path": "apps/universalmesh",
+      "version": "0.1.0",
+      "meshpoint_api": 1,
+      "provides": [
+        "service",
+        "routes",
+        "sidebar",
+        "topbar"
+      ],
+      "description": "UniversalMesh gateways on your network: status, clients and known Wijks, plus the status page of every WTW repeater (battery, uptime, duty cycle, Wijks heard), asked over LoRa",
+      "author": "Einstein PD2EMC",
+      "homepage": "https://github.com/johestephan/UniversalMesh",
+      "has_setup": false
     }
   ],
   "themes": [

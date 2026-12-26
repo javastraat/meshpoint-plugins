@@ -1,0 +1,46 @@
+/* UniversalMesh page. Tables, tiles, tabs and panels come from core
+ * (lorawan.css, dashboard.css, plugin_pages.css); only what is new is here. */
+.section[data-section="universalmesh"] { overflow-y: auto; }
+
+.um-gateway { margin-bottom: 28px; }
+.um-gateway__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.um-gateway__head h2 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.um-subtitle { margin: 8px 0 12px; font-size: 1rem; }
+
+.um-state { padding: 2px 10px; border: 1px solid currentColor; border-radius: 999px; font-size: 0.75rem; }
+.um-state--on, .um-good { color: var(--accent-green); }
+.um-state--off, .um-bad { color: var(--accent-red); }
+.um-warn { color: var(--accent-amber); }
+.um-muted, .um-facts { color: var(--text-secondary); }
+.um-facts { margin: 6px 0 14px; font-size: 0.82rem; overflow-wrap: anywhere; }
+.um-error { margin: 0 0 14px; color: var(--accent-red); }
+.um-link { color: var(--accent-cyan); font-size: 0.82rem; }
+
+/* The views are drawn again at every refresh: without this, core's fade-in of
+ * new tiles and panels would make the page flicker every few seconds. */
+[data-um-view], [data-um-view] * { animation: none !important; }
+
+/* Equal tiles, also in the last row; long values ("2.0.0-beta.5") smaller */
+.section[data-section="universalmesh"] .lw-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); }
+.section[data-section="universalmesh"] .lw-stats .stat-card { min-width: 0; }
+.section[data-section="universalmesh"] .stat-card__value.um-long { font-size: 1rem; line-height: 1.6; overflow-wrap: anywhere; }
+.um-table { min-width: 760px; }
+
+.um-card__name { color: var(--text-primary); font-size: 0.95rem; text-transform: none; letter-spacing: normal; overflow-wrap: anywhere; }
+.um-card__ask { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 12px;
+    font-size: 0.8rem; font-weight: 400; text-transform: none; letter-spacing: normal; }
+.um-card__body { padding: 4px 18px 16px; }
+.um-heard { margin: 0 0 12px; font-size: 0.85rem; line-height: 2; }
+.um-chip { display: inline-block; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; line-height: 1.8; }
+.um-chip i { color: var(--text-secondary); font-style: normal; }
+.um-raw summary { color: var(--text-secondary); font-size: 0.8rem; cursor: pointer; }
+.um-raw pre { margin: 8px 0 0; padding: 12px; border-radius: 8px; background: var(--bg-secondary);
+    font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.um-settings { max-width: 760px; padding: 20px; }
+.um-settings h2 { margin: 0 0 4px; font-size: 1rem; }
+.um-settings p { margin: 0 0 12px; font-size: 0.85rem; }
+.um-settings [data-um-add] { width: auto; margin-bottom: 28px; }
+.um-settings__save { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 24px; }
+.um-gw-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.um-gw-row input { flex: 1 1 200px; }
