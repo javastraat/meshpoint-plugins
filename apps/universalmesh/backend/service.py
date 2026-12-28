@@ -587,8 +587,10 @@ class UniversalMeshService:
         """The little that the topbar chip needs."""
         gateways = list(self._gateways.values())
         online = [g for g in gateways if g.online]
+        known = {w["mac"] for g in online for w in g.wijks}
+        repeaters = {w["mac"] for g in online for w in g.wijks if w["role"] == REPEATER}
         return {
             "configured": len(gateways), "online": len(online),
             "name": gateways[0].label if len(gateways) == 1 else "",
-            "wijks": len({w["mac"] for g in online for w in g.wijks}),
+            "wijks": len(known - repeaters), "repeaters": len(repeaters),     # a repeater is a Wijk too
         }

@@ -191,6 +191,7 @@
         _gateway(g) {
             const s = g.status || {};
             const known = g.last_ok_sec != null;
+            const repeaters = g.wijks.filter((w) => w.role === 'WTW-RPT').length;
             const facts = !known ? [] : [
                 GATEWAY_ROLES[s.role], BANDS[s.loraBand], s.version && `v${s.version}`, s.myMac,
                 s.ethConnected && 'network cable', s.wifiConnected && `Wi-Fi channel ${s.wifiChannel}`,
@@ -212,7 +213,8 @@
                 ${known ? `<div class="lw-stats">
                     ${tile('Uptime', duration(g.uptime_sec))}
                     ${tile('Clients', num(g.clients.length))}
-                    ${tile('Known Wijks', num(g.wijks.length))}
+                    ${tile('Known Wijks', num(g.wijks.length - repeaters))}
+                    ${tile('Repeaters', num(repeaters))}
                     ${tile('LoRa received', num(s.loraRx))}
                     ${tile('LoRa sent', num(s.loraTx))}
                     ${tile('Last LoRa signal', s.loraRx ? dbm(s.lastLoRaRssi) : '—')}
@@ -241,7 +243,7 @@
                 `<td>${esc(dbm(w.rssi))}</td>`, `<td>${esc(num(w.clients))}</td>`,
                 `<td class="lw-time">${esc(ago(w.age_sec))}</td>`, `<td class="lw-id">${esc(w.mac)}</td>`,
             ]);
-            return this._table('Known Wijks', ['Name', 'Role', 'Route', 'Signal', 'Clients', 'Heard', 'Address'], rows,
+            return this._table('Known Wijks and repeaters', ['Name', 'Role', 'Route', 'Signal', 'Clients', 'Heard', 'Address'], rows,
                 'No other Wijks heard over LoRa yet. The gateway looks for them every 5 minutes.');
         }
 

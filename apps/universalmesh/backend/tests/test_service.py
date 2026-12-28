@@ -93,7 +93,7 @@ class TestService(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(gateway["clients"][0]["age_sec"], 11)
         self.assertEqual([w["mac"] for w in snap["wijks"]], [RPT, WIJK])      # repeaters first
         self.assertEqual(snap["wijks"][0]["routes"][0]["age_sec"], 15)
-        self.assertEqual(service.summary(), {"configured": 1, "online": 1, "name": "GW", "wijks": 2})
+        self.assertEqual(service.summary(), {"configured": 1, "online": 1, "name": "GW", "wijks": 1, "repeaters": 1})
 
     async def test_one_missed_read_is_not_offline_and_old_data_stays(self) -> None:
         fake = FakeGateway("GW", [wijk(RPT)])

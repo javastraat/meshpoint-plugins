@@ -13,7 +13,8 @@ gateways in Meshpoint, under **Networks** in the sidebar:
 - **Map**: the gateways and Wijks that have a position, and which ones a gateway
   hears directly.
 - **Settings** (admin): the gateways, and how often repeaters are asked.
-- A chip in the topbar: is the gateway online, and how many Wijks it knows.
+- A chip in the topbar: is the gateway online, and how many Wijks and
+  repeaters it knows.
 
 ## How it works
 
