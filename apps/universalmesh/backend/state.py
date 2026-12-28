@@ -5,6 +5,7 @@
         enabled: true
         poll_interval_s: 30       # how often a gateway is read (network only)
         auto_ask_minutes: 60      # ask repeaters by itself; 0 = never, else 60 or more
+        allow_dfu: false          # show the DFU button for repeaters
         gateways:
           - name: Wijk-TechInc    # optional, else the gateway's own name
             url: http://192.168.1.50
@@ -36,6 +37,7 @@ DEFAULT_USERNAME = "admin"         # the gateway's own default
 _gateways: list[dict] = []
 _poll_interval_s = DEFAULT_POLL_INTERVAL_S
 _auto_ask_minutes = DEFAULT_AUTO_ASK_MINUTES
+_allow_dfu = False
 
 
 def normalize_url(value: object) -> str:
@@ -84,7 +86,7 @@ def clamp_auto_ask(minutes: int) -> int:
 
 def init(config: dict | None) -> None:
     """Seed from ``reg.config``. A wrong entry is skipped with a warning."""
-    global _gateways, _poll_interval_s, _auto_ask_minutes
+    global _gateways, _poll_interval_s, _auto_ask_minutes, _allow_dfu
     config = config if isinstance(config, dict) else {}
     found: list[dict] = []
     raw = config.get("gateways")
@@ -109,6 +111,7 @@ def init(config: dict | None) -> None:
     _poll_interval_s = max(MIN_POLL_INTERVAL_S, min(MAX_POLL_INTERVAL_S, _int(
         config.get("poll_interval_s"), DEFAULT_POLL_INTERVAL_S)))
     _auto_ask_minutes = clamp_auto_ask(_int(config.get("auto_ask_minutes"), DEFAULT_AUTO_ASK_MINUTES))
+    _allow_dfu = config.get("allow_dfu") is True
 
 
 def gateways() -> list[dict]:
@@ -123,6 +126,10 @@ def auto_ask_minutes() -> int:
     return _auto_ask_minutes
 
 
+def allow_dfu() -> bool:
+    return _allow_dfu
+
+
 def public_dict() -> dict:
     return {
         "gateways": [
@@ -131,15 +138,16 @@ def public_dict() -> dict:
             for g in _gateways
         ],
         "auto_ask_minutes": _auto_ask_minutes,
+        "allow_dfu": _allow_dfu,
         "poll_interval_s": _poll_interval_s,
         "max_gateways": MAX_GATEWAYS,
     }
 
 
-def update(gateways: list[dict], auto_ask_minutes: int) -> None:
-    """Save from the Settings tab. Raises ValueError for a wrong entry.
+def update(gateways: list[dict], auto_ask_minutes: int, allow_dfu: bool | None = None) -> None:
+    """Save from the Settings tab. Raises ValueError for a wrong entry. ``allow_dfu`` None = keep.
     See ``_login`` for what happens to the username and password."""
-    global _gateways, _auto_ask_minutes
+    global _gateways, _auto_ask_minutes, _allow_dfu
     if len(gateways) > MAX_GATEWAYS:
         raise ValueError(f"at most {MAX_GATEWAYS} gateways")
     logins = {g["url"]: g for g in _gateways if g.get("password")}
@@ -158,8 +166,10 @@ def update(gateways: list[dict], auto_ask_minutes: int) -> None:
             raise ValueError(f"Gateway {number}: {exc}") from exc
         new.append(gateway)
     minutes = clamp_auto_ask(int(auto_ask_minutes))
-    _persist({"gateways": new, "auto_ask_minutes": minutes})   # first: a failed save changes nothing
-    _gateways, _auto_ask_minutes = new, minutes
+    dfu = _allow_dfu if allow_dfu is None else bool(allow_dfu)
+    # first: a failed save changes nothing
+    _persist({"gateways": new, "auto_ask_minutes": minutes, "allow_dfu": dfu})
+    _gateways, _auto_ask_minutes, _allow_dfu = new, minutes, dfu
 
 
 def _login(entry: dict, saved: dict | None) -> dict:

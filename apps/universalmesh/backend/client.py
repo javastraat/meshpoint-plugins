@@ -47,6 +47,7 @@ class GatewayClient:
         self._gui = False            # UniversalMeshGui firmware, found out by status()
         self._gui_system: dict = {}
         self._gui_can_ask = False
+        self._gui_can_command = False
 
     @property
     def is_gui(self) -> bool:
@@ -56,6 +57,12 @@ class GatewayClient:
     def can_ask(self) -> bool:
         """Can this firmware ask a Wijk for its status page?"""
         return not self._gui or self._gui_can_ask
+
+    @property
+    def can_command(self) -> bool:
+        """Can it send a command to a repeater? That always needs a login on the gateway. The original firmware
+        doesn't say whether it has an admin key: without one it refuses the command."""
+        return bool(self._auth) and (not self._gui or self._gui_can_command)
 
     def status(self) -> dict:
         if self._gui:
@@ -89,6 +96,7 @@ class GatewayClient:
         nodes = self._json("/api/nodes")
         self._gui_system = self._json("/api/status")
         self._gui_can_ask = gui_firmware.can_ask(wijks)
+        self._gui_can_command = gui_firmware.can_command(wijks)
         return gui_firmware.to_status(wijks, nodes, self._gui_system)
 
     def overview(self) -> dict:
@@ -99,6 +107,15 @@ class GatewayClient:
     def request_page(self, mac: str) -> bool:
         """Have the gateway ask a Wijk for its status page. Costs LoRa airtime."""
         return bool(self._json("/wijk_page", {"wijkMac": mac}).get("ok"))
+
+    def send_command(self, mac: str, op: str) -> None:
+        """Have the gateway send ``reboot`` or ``dfu`` to a repeater, signed with the admin key that only the
+        gateway has. Raises GatewayError with the reason when it was not sent."""
+        answer = self._json("/wijk_admin", {"wijkMac": mac, "op": op})
+        if answer.get("ok") is not True:
+            reason = answer.get("error")
+            raise GatewayError("The gateway did not send it: "
+                               + (reason[:120] if isinstance(reason, str) and reason else "no reason given"))
 
     def stored_page(self, mac: str) -> dict | None:
         """The last page the gateway received from that Wijk. No airtime."""
@@ -117,6 +134,8 @@ class GatewayClient:
         request.add_header("Accept", "application/json")
         if self._auth:
             request.add_header("Authorization", self._auth)
+        if form is not None:
+            request.add_header("X-UM-CLI", "1")     # the original firmware wants this from anything but its own page
         try:
             with _opener.open(request, timeout=TIMEOUT_S) as response:
                 body = response.read(MAX_BYTES + 1)

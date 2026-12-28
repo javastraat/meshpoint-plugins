@@ -45,6 +45,14 @@ _NUMBERS = (
 )
 _LORA = re.compile(r"^(?:LoRa )?rx (\d+) tx (\d+)\b")
 _VERSION = re.compile(r"\bv(\d+\.\d+\S*)")
+_ACCEPTED = re.compile(r": (reboot|dfu) accepted$")
+
+
+def accepted_command(text: str) -> str:
+    """A repeater confirms a command with a page too: ``Name: reboot accepted``.
+    Gives the command, or an empty text for a normal status page."""
+    match = _ACCEPTED.search(str(text or "").split("\n")[0].strip())
+    return match.group(1) if match else ""
 
 
 def parse_page(text: str) -> dict:

@@ -28,6 +28,8 @@ class FakeGateway:
         self.fail = False
         self.answers = True
         self.accepts = True
+        self.can_command = False
+        self.commands: list[tuple[str, str]] = []
 
     def status(self) -> dict:
         if self.fail:
@@ -47,6 +49,13 @@ class FakeGateway:
         if self.accepts and self.answers:
             self.pages[mac] = {"text": PAGE, "age_sec": 0}
         return self.accepts
+
+    def send_command(self, mac: str, op: str) -> None:
+        if not self.accepts:
+            raise GatewayError("The gateway did not send it: LoRa is off")
+        self.commands.append((mac, op))
+        if self.answers:
+            self.pages[mac] = {"text": f"Tower: {op} accepted\nrestarting", "age_sec": 0}
 
 
 class TestService(unittest.IsolatedAsyncioTestCase):
@@ -249,6 +258,61 @@ class TestService(unittest.IsolatedAsyncioTestCase):
         service.ask(RPT)
         await self.finish(service)
         self.assertEqual((gui.asked, other.asked), ([], [RPT]))
+
+    async def test_reboot(self) -> None:
+        fake = FakeGateway("GW", [wijk(RPT), wijk(WIJK, "WTW-GW")])
+        fake.can_command = True
+        fake.pages[RPT] = {"text": PAGE, "age_sec": 30}
+        service = self.make(auto=0, a=fake)
+        await service.poll_once()
+        self.assertEqual([w["can_command"] for w in service.snapshot()["wijks"]], [True, False])
+        service.ask(RPT)
+        with self.assertRaisesRegex(AskError, "waiting"):      # one thing at a time
+            await service.command(RPT, "reboot")
+        await self.finish(service)
+        self.assertEqual(await service.command(RPT, "reboot"), "GW")     # right after "Ask now" is fine
+        self.assertEqual(service.snapshot()["wijks"][0]["command"]["state"], "sent")
+        for mac in (RPT, WIJK):
+            with self.assertRaises(AskError):
+                await service.command(mac, "reboot")
+        await self.finish(service)
+        found = service.snapshot()["wijks"][0]
+        self.assertEqual((found["command"]["op"], found["command"]["state"]), ("reboot", "accepted"))
+        self.assertEqual(found["page"]["parsed"]["battery_percent"], 80)      # the last real status stays
+        self.assertEqual(fake.commands, [(RPT, "reboot")])
+
+    async def test_command_refusals(self) -> None:
+        fake = FakeGateway("GW", [wijk(RPT), wijk(WIJK, "WTW-GW")])
+        service = self.make(a=fake)
+        await service.poll_once()
+        async def refused(mac: str, op: str) -> int:
+            with self.assertRaises(AskError) as caught:
+                await service.command(mac, op)
+            return caught.exception.status
+        self.assertEqual(await refused(RPT, "reboot"), 409)      # no login or admin key
+        fake.can_command = True
+        self.assertEqual([await refused("x", "reboot"), await refused(RPT, "erase"), await refused(RPT2, "reboot"),
+                          await refused(WIJK, "reboot"), await refused(RPT, "dfu")], [400, 400, 409, 409, 403])
+        fake.accepts = False
+        self.assertEqual(await refused(RPT, "reboot"), 502)
+        self.assertIn("LoRa is off", service.snapshot()["wijks"][0]["command"]["error"])
+        self.assertFalse(service._gateways["http://a"].asking)
+        self.assertEqual(fake.commands, [])
+
+    async def test_command_without_confirmation_is_not_repeated(self) -> None:
+        fake, other = FakeGateway("GW", [wijk(RPT)]), FakeGateway("Other", [wijk(RPT, hops=2)])
+        fake.can_command = other.can_command = True
+        fake.answers = False
+        fake.pages[RPT] = {"text": "Tower: reboot accepted\nrestarting", "age_sec": 500}     # of an earlier one
+        service = self.make(a=fake, b=other)
+        state.init({"gateways": list(self.fakes), "allow_dfu": True, "auto_ask_minutes": 0})
+        await service.poll_once()
+        self.assertIsNone(service.snapshot()["wijks"][0]["page"])
+        for op in ("reboot", "dfu"):
+            await service.command(RPT, op)
+            await self.finish(service)
+            self.assertEqual(service.snapshot()["wijks"][0]["command"]["state"], "no_answer")
+        self.assertEqual((fake.commands, other.commands), ([(RPT, "reboot"), (RPT, "dfu")], []))
 
     async def test_new_login_is_used_without_a_restart(self) -> None:
         logins: list[tuple] = []

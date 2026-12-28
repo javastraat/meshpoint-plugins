@@ -44,12 +44,36 @@ class TestRoutes(unittest.TestCase):
         answer = self.http.post("/api/universalmesh/ask", json={"mac": "x"})
         self.assertEqual((answer.status_code, answer.json()["detail"]), (429, "later"))
 
+    def test_command_is_audited(self) -> None:
+        from src.api.audit.dependencies import get_audit_writer
+
+        from plugins.apps.universalmesh.backend.service import AskError
+
+        audit = mock.MagicMock()
+        entry = audit.timed_action.return_value.__enter__.return_value
+        audit.timed_action.return_value.__exit__.return_value = False
+        entry.params = {}
+        self.app.dependency_overrides[get_audit_writer] = lambda: audit
+        self.service.command = mock.AsyncMock(return_value="GW")
+        url = "/api/universalmesh/command"
+        self.assertEqual(self.http.post(url, json={"mac": "x", "op": "reboot"}).status_code, 202)
+        self.assertEqual(audit.timed_action.call_args.kwargs["action"], "universalmesh.repeater_reboot")
+        self.assertEqual(entry.params, {"gateway": "GW"})
+        self.service.command.side_effect = AskError(403, "off")
+        answer = self.http.post(url, json={"mac": "x", "op": "dfu"})
+        self.assertEqual((answer.status_code, answer.json()["detail"]), (403, "off"))
+        self.assertIsNotNone(audit.timed_action.return_value.__exit__.call_args.args[0])    # logged as an error
+        self.service.command.reset_mock()
+        self.assertEqual(self.http.post(url, json={"mac": "x", "op": "erase"}).status_code, 422)
+        self.service.command.assert_not_called()
+
     def test_writes_and_settings_need_admin(self) -> None:
         self.app.dependency_overrides.clear()
-        for method, path in (("POST", "ask"), ("PUT", "settings"), ("GET", "settings")):
-            answer = self.http.request(method, f"/api/universalmesh/{path}", json={"mac": "x"})
+        for method, path in (("POST", "ask"), ("POST", "command"), ("PUT", "settings"), ("GET", "settings")):
+            answer = self.http.request(method, f"/api/universalmesh/{path}", json={"mac": "x", "op": "reboot"})
             self.assertIn(answer.status_code, (401, 403, 503), path)
         self.service.ask.assert_not_called()
+        self.service.command.assert_not_called()
 
     def test_settings(self) -> None:
         body = {"gateways": [{"url": "10.0.0.1"}], "auto_ask_minutes": 120}

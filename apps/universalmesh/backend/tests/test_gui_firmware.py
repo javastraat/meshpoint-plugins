@@ -100,6 +100,14 @@ class TestGuiFirmware(unittest.TestCase):
         client.status()
         self.assertEqual((client.is_gui, client.can_ask), (True, True))
 
+    def test_commands_need_an_admin_key_and_a_login(self) -> None:
+        _Gui.locked = False
+        for key, login, wanted in ((True, ("admin", "pw"), True), (False, ("admin", "pw"), False), (True, (), False)):
+            _Gui.pages = {**PAGES, "/api/wijks": {**PAGES["/api/wijks"], "pages": True, "admin": key}}
+            client = GatewayClient(self.url, *login)
+            client.status()
+            self.assertEqual((client.is_gui, client.can_command), (True, wanted))
+
     def test_open_for_reading_without_a_login(self) -> None:
         _Gui.locked = False
         self.assertEqual(GatewayClient(self.url).status()["nodeName"], "Shack")

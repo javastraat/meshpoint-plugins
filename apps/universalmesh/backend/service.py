@@ -9,6 +9,10 @@ Two very different costs, kept apart on purpose:
   (once a minute per Wijk at most) or by itself every ``auto_ask_minutes``
   (an hour or more), for repeaters only, and through one gateway.
 
+A command to a repeater (reboot, or DFU: Bluetooth update mode) also goes over
+LoRa. It is only sent when an admin asks for it, never by itself and never
+twice. The gateway signs it; its admin key is not known here.
+
 All times inside are monotonic, and the page gets ages instead of times: a Pi
 without a clock battery can jump in time after boot.
 """
@@ -25,7 +29,7 @@ from typing import Any
 
 from . import state
 from .client import GatewayClient, GatewayError
-from .page_parser import parse_page
+from .page_parser import accepted_command, parse_page
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +40,8 @@ AUTO_ASK_START_DELAY_S = 120  # a restarting Meshpoint must not keep the radio b
 AUTO_ASK_MAX_WIJK_AGE_S = 1800  # not heard for half an hour: asking is a waste
 OFFLINE_AFTER_FAILURES = 2
 PAGE_KEEP_S = 7 * 86400
+COMMANDS = ("reboot", "dfu")
+REPEATER = "WTW-RPT"
 
 _MAC = re.compile(r"^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$")
 
@@ -51,7 +57,7 @@ _STATUS_FLAGS = (
 
 
 class AskError(Exception):
-    """An "Ask now" that can't be done: HTTP status + message for the page."""
+    """An "Ask now" or a command that can't be done: HTTP status + message for the page."""
 
     def __init__(self, status: int, message: str) -> None:
         super().__init__(message)
@@ -132,6 +138,10 @@ class _Gateway:
         return getattr(self.client, "can_ask", True)
 
     @property
+    def can_command(self) -> bool:
+        return getattr(self.client, "can_command", False)
+
+    @property
     def label(self) -> str:
         return self.config["name"] or self.status.get("nodeName") or self.config["url"]
 
@@ -146,6 +156,7 @@ class UniversalMeshService:
         self._gateways: dict[str, _Gateway] = {}
         self._pages: dict[str, dict] = {}     # Wijk MAC -> {text, parsed, at, via}
         self._asks: dict[str, dict] = {}      # Wijk MAC -> {state, error, at, auto, via}
+        self._commands: dict[str, dict] = {}  # Wijk MAC -> {op, state, error, at}
         self._tasks: set[asyncio.Task] = set()
         self._loop_task: asyncio.Task | None = None
         self._wake = asyncio.Event()
@@ -241,6 +252,8 @@ class UniversalMeshService:
             self._store_page(gateway, mac, page)
 
     def _store_page(self, gateway: _Gateway, mac: str, page: dict) -> None:
+        if accepted_command(page["text"]):
+            return                            # an answer to a command, not a status
         at = self._clock() - page["age_sec"]
         known = self._pages.get(mac)
         if known and known["at"] >= at:
@@ -309,7 +322,7 @@ class UniversalMeshService:
                     page = await asyncio.to_thread(gateway.client.stored_page, mac)
                 except GatewayError:
                     continue              # one missed check is no reason to stop
-                if page and page["age_sec"] <= self._clock() - sent_at:
+                if page and page["age_sec"] <= self._clock() - sent_at and not accepted_command(page["text"]):
                     self._store_page(gateway, mac, page)
                     ask.update(state="answered")
                     return
@@ -323,6 +336,63 @@ class UniversalMeshService:
             gateway.asking = False
             if ask["state"] == "asking":       # cancelled
                 ask.update(state="failed", error="Stopped")
+
+    # -- commands (LoRa airtime, admin only) --------------------------------
+
+    async def command(self, mac: str, op: str) -> str:
+        """Send ``reboot`` or ``dfu`` to a repeater through one gateway, and give the name of that gateway.
+        Returns when the gateway has sent it; the confirmation is collected in the background."""
+        mac = _mac(mac)
+        if not mac or op not in COMMANDS:
+            raise AskError(400, "That is not a Wijk address or a known command")
+        if op == "dfu" and not state.allow_dfu():
+            raise AskError(403, "DFU is switched off on the Settings tab")
+        routes = self._routes(mac)
+        if not routes:
+            raise AskError(409, "No gateway that is online knows this Wijk right now")
+        if not any(w["role"] == REPEATER for _g, w in routes):
+            raise AskError(409, "Only a repeater takes this command")
+        able = [g for g, w in routes if g.can_command and w["role"] == REPEATER]
+        if not able:
+            raise AskError(409, "This needs a gateway with an admin key, and its login on the Settings tab")
+        free = [g for g in able if not g.asking]
+        if not free or self._commands.get(mac, {}).get("state") == "sent":
+            raise AskError(409, "Still waiting for another answer, try again in a moment")
+        gateway = free[0]
+        gateway.asking = True
+        sent_at = self._clock()
+        command = {"op": op, "state": "sent", "error": "", "at": sent_at}
+        self._commands[mac] = command
+        try:
+            await asyncio.to_thread(gateway.client.send_command, mac, op)
+        except BaseException as exc:
+            gateway.asking = False
+            command.update(state="failed", error=str(exc) if isinstance(exc, GatewayError) else "Something went wrong")
+            if isinstance(exc, GatewayError):
+                raise AskError(502, str(exc)) from exc
+            raise
+        task = asyncio.create_task(self._confirm(gateway, mac, command), name="universalmesh-command")
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return gateway.label
+
+    async def _confirm(self, gateway: _Gateway, mac: str, command: dict) -> None:
+        try:
+            while self._clock() - command["at"] < ASK_TIMEOUT_S:
+                await asyncio.sleep(ASK_CHECK_S)
+                try:
+                    page = await asyncio.to_thread(gateway.client.stored_page, mac)
+                except GatewayError:
+                    continue
+                if page and page["age_sec"] <= self._clock() - command["at"] \
+                        and accepted_command(page["text"]) == command["op"]:
+                    command.update(state="accepted")
+                    return
+            command.update(state="no_answer")
+        finally:
+            gateway.asking = False
+            if command["state"] == "sent":     # cancelled
+                command.update(state="no_answer")
 
     def _auto_ask(self) -> None:
         minutes = state.auto_ask_minutes()
@@ -365,13 +435,15 @@ class UniversalMeshService:
             wijk["routes"] = [
                 {
                     "gateway": g.label, "hops": w["hops"], "rssi": w["rssi"], "can_ask": g.can_ask,
+                    "can_command": g.can_command and w["role"] == REPEATER,
                     "age_sec": int(w["age_sec"] + now - (g.read_at or now)),
                 }
                 for g, w in self._routes(mac)
             ]
             wijk["can_ask"] = any(r["can_ask"] for r in wijk["routes"])
+            wijk["can_command"] = any(r["can_command"] for r in wijk["routes"])
             page = self._pages.get(mac)
-            wijk["is_repeater"] = wijk["role"] == "WTW-RPT" or (
+            wijk["is_repeater"] = wijk["role"] == REPEATER or (
                 not wijk["role"] and bool(page) and "(WTW repeater)" in page["text"].split("\n")[0])
         return sorted(merged.values(), key=lambda w: (not w["is_repeater"], w["name"].lower(), w["mac"]))
 
@@ -394,6 +466,7 @@ class UniversalMeshService:
         wijks = []
         for wijk in self._merged_wijks():
             page, ask = self._pages.get(wijk["mac"]), self._asks.get(wijk["mac"])
+            command = self._commands.get(wijk["mac"])
             wijks.append({
                 **wijk,
                 "page": None if not page else {
@@ -404,9 +477,14 @@ class UniversalMeshService:
                     "state": ask["state"], "error": ask["error"], "auto": ask["auto"],
                     "age_sec": int(now - ask["at"]),
                 },
+                "command": None if not command else {
+                    "op": command["op"], "state": command["state"], "error": command["error"],
+                    "age_sec": int(now - command["at"]),
+                },
                 "cooldown_sec": self._cooldown_left(wijk["mac"]),
             })
-        return {"gateways": gateways, "wijks": wijks, "auto_ask_minutes": state.auto_ask_minutes()}
+        return {"gateways": gateways, "wijks": wijks, "auto_ask_minutes": state.auto_ask_minutes(),
+                "allow_dfu": state.allow_dfu()}
 
     def summary(self) -> dict:
         """The little that the topbar chip needs."""

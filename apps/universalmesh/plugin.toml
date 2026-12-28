@@ -1,5 +1,5 @@
 name = "universalmesh"
-version = "0.1.3"
+version = "0.1.4"
 meshpoint_api = 1
 provides = ["service", "routes", "sidebar", "topbar"]
 
@@ -17,6 +17,6 @@ category = "networks"
 icon = "topology"
 
 [meta]
-description = "UniversalMesh gateways on your network: status, clients and known Wijks, plus the status page of every WTW repeater (battery, uptime, duty cycle, Wijks heard), asked over LoRa"
+description = "UniversalMesh gateways on your network: status, clients and known Wijks, plus the status page of every WTW repeater (battery, uptime, duty cycle, Wijks heard), asked over LoRa. Can reboot a repeater"
 homepage = "https://github.com/johestephan/UniversalMesh"
 author = "Einstein PD2EMC"

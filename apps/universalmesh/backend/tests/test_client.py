@@ -15,11 +15,13 @@ MAC = "AA:BB:CC:DD:EE:01"
 class _Handler(BaseHTTPRequestHandler):
     answer: tuple[int, bytes, dict] = (200, b"{}", {})
     seen: list = []
+    cli: str | None = None
 
     def _reply(self) -> None:
         length = int(self.headers.get("Content-Length") or 0)
         self.seen.append((self.command, self.path, self.rfile.read(length).decode(),
                           self.headers.get("Authorization")))
+        type(self).cli = self.headers.get("X-UM-CLI")
         code, body, headers = self.answer
         self.send_response(code)
         for key, value in headers.items():
@@ -65,6 +67,17 @@ class TestClient(unittest.TestCase):
             ("POST", "/wijk_page", f"wijkMac={quoted}", None),
             ("GET", f"/wijk_page?wijkMac={quoted}", "", None),
         ])
+
+    def test_command(self) -> None:
+        self._answer(200, b'{"ok":true}')
+        client = GatewayClient(self.url, "admin", "pw")
+        client.send_command(MAC, "reboot")
+        self.assertEqual(_Handler.seen[0][:3], ("POST", "/wijk_admin", f"wijkMac={MAC.replace(':', '%3A')}&op=reboot"))
+        self.assertEqual(_Handler.cli, "1")
+        self._answer(200, b'{"ok":false,"error":"no admin key set (Config)"}')
+        with self.assertRaisesRegex(GatewayError, "did not send it: no admin key"):
+            client.send_command(MAC, "dfu")
+        self.assertEqual((client.can_command, GatewayClient(self.url).can_command), (True, False))   # needs a login
 
     def test_no_page_yet(self) -> None:
         self._answer(200, b'{"ok":false}')

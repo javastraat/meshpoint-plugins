@@ -62,7 +62,8 @@
             this._visible = false;
             this._data = null;
             this._openRaw = new Set();     // repeaters with their original text unfolded
-            this._askErrors = new Map();   // Wijk MAC -> why "Ask now" was refused
+            this._askErrors = new Map();   // Wijk MAC -> why "Ask now" or a command was refused
+            this._sending = '';            // Wijk MAC while the gateway gets a command
             this._isAdmin = window.meshpointIdentity?.role !== 'viewer';   // the server decides, this only hides
             let tab = null;
             try { tab = localStorage.getItem(TAB_KEY); } catch (_e) { /* private mode */ }
@@ -121,6 +122,7 @@
             if (!button) return;
             if (button.dataset.umTab) this._setTab(button.dataset.umTab);
             else if (button.dataset.umAsk) this._ask(button.dataset.umAsk);
+            else if (button.dataset.umCommand) this._command(button.dataset.umMac, button.dataset.umCommand);
             else if (button.dataset.umAdd !== undefined) this._addRow({}, true);
             else if (button.dataset.umRemove !== undefined) button.closest('.um-gw-row').remove();
             else if (button.dataset.umNoLogin !== undefined) this._removeLogin(button);
@@ -137,7 +139,7 @@
             }
             if (!this._visible) return;
             clearTimeout(this._timer);
-            const asking = (this._data?.wijks || []).some((w) => w.ask?.state === 'asking');
+            const asking = (this._data?.wijks || []).some((w) => w.ask?.state === 'asking' || w.command?.state === 'sent');
             this._timer = setTimeout(() => this._refresh(), asking ? ASKING_REFRESH_MS : REFRESH_MS);
         }
 
@@ -252,7 +254,7 @@
             return `<section class="lw-section"><div class="panel">
                 <div class="panel__header um-card__head">
                     <span class="um-card__name">${esc(w.name || 'no name')}</span>
-                    <span class="um-card__ask">${this._askNote(w)}${this._askButton(w)}</span>
+                    <span class="um-card__ask">${this._askNote(w)}${this._askButton(w)}${this._commandButtons(w)}</span>
                 </div>
                 <div class="um-card__body">
                     <p class="um-facts">${facts.map(esc).join(' · ')}</p>
@@ -264,9 +266,32 @@
         _askNote(w) {
             const refused = this._askErrors.get(w.mac);
             if (refused) return `<span class="um-bad">${esc(refused)}</span>`;
+            if (this._sending === w.mac) return '<span class="um-muted">Sending…</span>';
+            const c = w.command;
+            if (c && (c.state === 'sent' || !w.ask || c.age_sec <= w.ask.age_sec)) return this._commandNote(c);
             if (w.ask?.state === 'asking') return '<span class="um-muted">Waiting for the answer over LoRa…</span>';
             if (w.ask?.error) return `<span class="um-bad">${esc(w.ask.error)} (${esc(ago(w.ask.age_sec))})</span>`;
             return '';
+        }
+
+        _commandNote(c) {
+            const what = c.op === 'dfu' ? 'DFU' : 'Reboot';
+            const when = `(${ago(c.age_sec)})`;
+            if (c.state === 'sent') return `<span class="um-muted">${what} sent, waiting for the confirmation over LoRa…</span>`;
+            if (c.state === 'accepted') {
+                return `<span class="${c.op === 'dfu' ? 'um-warn' : 'um-good'}">${c.op === 'dfu'
+                    ? 'DFU accepted: it waits for a Bluetooth update and does not relay' : 'Reboot accepted'} ${esc(when)}</span>`;
+            }
+            return `<span class="um-bad">${esc(c.error || `No confirmation of ${what}. It can be out of range, or have another admin key. `
+                + 'The command can still have arrived: check with Ask now')} ${esc(when)}</span>`;
+        }
+
+        /** Only for repeaters, through a gateway with a login and an admin key. */
+        _commandButtons(w) {
+            if (!this._isAdmin || !w.can_command) return '';
+            const off = this._sending || w.command?.state === 'sent' || w.ask?.state === 'asking' ? ' disabled' : '';
+            const button = (op, label) => `<button class="terminal-button" type="button" data-um-command="${op}" data-um-mac="${esc(w.mac)}"${off}>${label}</button>`;
+            return button('reboot', 'Reboot') + (this._data.allow_dfu ? button('dfu', 'DFU') : '');
         }
 
         _askButton(w) {
@@ -321,6 +346,33 @@
             this._refresh();
         }
 
+        async _command(mac, op) {
+            const wijk = this._data.wijks.find((w) => w.mac === mac);
+            const name = wijk?.name || mac;
+            const opts = op === 'dfu' ? {
+                label: `Put ${name} into Bluetooth update mode`,
+                command: mac,
+                description: 'It stops relaying and waits for a firmware update over Bluetooth, from anyone nearby, '
+                    + 'until someone updates it or it is power-cycled. Only do this with the DFU app ready nearby.',
+            } : {
+                label: `Reboot ${name}`, command: mac, description: 'It does not relay while it restarts.',
+            };
+            const ok = window.confirmModal ? await window.confirmModal(opts)
+                : window.confirm(`${opts.label}?\n\n${opts.description}`);
+            if (!ok || this._sending) return;
+            this._askErrors.delete(mac);
+            this._sending = mac;
+            this._render();
+            try {
+                await api('/command', 'POST', { mac, op });
+            } catch (err) {
+                this._askErrors.set(mac, err.message);
+                setTimeout(() => this._askErrors.delete(mac), 8000);
+            }
+            this._sending = '';
+            this._refresh();
+        }
+
         // -- Settings -------------------------------------------------------
 
         async _loadSettings() {
@@ -345,6 +397,9 @@
                 <p class="um-muted">Each time costs LoRa airtime, for the gateway and for the repeater.</p>
                 <select class="cfg-field__input" id="um-auto" data-um-auto>${choices.map(([m, t]) =>
         `<option value="${m}"${m === s.auto_ask_minutes ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
+                <h2>Restart and update repeaters</h2>
+                <p class="um-muted">Repeaters get a Reboot button when their gateway has the same admin key as the repeater, and its username and password are filled in above. The admin key itself stays on the gateway.</p>
+                <label class="um-check"><input type="checkbox" data-um-dfu${s.allow_dfu ? ' checked' : ''}> Also show the DFU button (Bluetooth update mode)</label>
                 <div class="um-settings__save">
                     <button class="terminal-button terminal-button--primary" type="submit">Save</button>
                     <span data-um-saved role="status"></span>
@@ -398,6 +453,7 @@
             try {
                 await api('/settings', 'PUT', {
                     gateways, auto_ask_minutes: Number(view.querySelector('[data-um-auto]').value),
+                    allow_dfu: view.querySelector('[data-um-dfu]').checked,
                 });
                 await this._loadSettings();
                 this._refresh();

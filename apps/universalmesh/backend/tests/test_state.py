@@ -67,6 +67,16 @@ class TestState(unittest.TestCase):
         self.assertEqual(save(username="", password="", remove_login=True), {})
         self.assertEqual(state.public_dict()["gateways"][0]["has_login"], False)
 
+    def test_dfu_is_off_until_switched_on(self) -> None:
+        for value in (None, "yes", 1, "false"):
+            state.init({"allow_dfu": value})
+            self.assertFalse(state.allow_dfu())
+        with mock.patch.object(state, "_persist") as persist:
+            state.update([], 60, True)
+            state.update([], 60)                 # not given: keep
+        self.assertTrue(state.allow_dfu() and persist.call_args.args[0]["allow_dfu"])
+        self.assertTrue(state.public_dict()["allow_dfu"])
+
     def test_a_new_address_needs_the_login_again(self) -> None:
         state.init({"gateways": [{"url": "10.0.0.1", "username": "u", "password": "geheim"}]})
         with mock.patch.object(state, "_persist") as persist:

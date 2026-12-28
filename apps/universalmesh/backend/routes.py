@@ -1,10 +1,12 @@
 """``/api/universalmesh/*``.
 
-Reading is for every session. Asking a Wijk (LoRa airtime) and the settings
-need the admin role.
+Reading is for every session. Asking a Wijk (LoRa airtime), commands to a
+repeater and the settings need the admin role. Commands go in the audit log.
 """
 
 from __future__ import annotations
+
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -37,6 +39,11 @@ class AskRequest(BaseModel):
     mac: str = Field(max_length=17)
 
 
+class CommandRequest(BaseModel):
+    mac: str = Field(max_length=17)
+    op: Literal["reboot", "dfu"]
+
+
 class GatewayEntry(BaseModel):
     name: str = Field(default="", max_length=state.MAX_NAME_LEN)
     url: str = Field(max_length=200)
@@ -48,6 +55,7 @@ class GatewayEntry(BaseModel):
 class SettingsUpdate(BaseModel):
     gateways: list[GatewayEntry] = Field(max_length=state.MAX_GATEWAYS)
     auto_ask_minutes: int = Field(ge=0, le=state.MAX_AUTO_ASK_MINUTES)
+    allow_dfu: bool | None = None        # None = keep
 
 
 @router.get("/status")
@@ -69,6 +77,23 @@ async def ask(req: AskRequest, _claims: SessionClaims = Depends(require_admin)) 
     return {"asking": True}
 
 
+@router.post("/command", status_code=202)
+async def command(
+    req: CommandRequest,
+    claims: SessionClaims = Depends(require_admin),
+    audit: AuditLogWriter = Depends(get_audit_writer),
+) -> dict:
+    service = _require_service()
+    with audit.timed_action(
+        user=claims.subject, action=f"universalmesh.repeater_{req.op}", params={"mac": req.mac},
+    ) as entry:
+        try:
+            entry.params["gateway"] = await service.command(req.mac, req.op)
+        except AskError as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
+    return {"sent": True}
+
+
 @router.get("/settings")
 async def get_settings(_claims: SessionClaims = Depends(require_admin)) -> dict:
     return state.public_dict()
@@ -83,10 +108,10 @@ async def put_settings(
     service = _require_service()
     with audit.timed_action(
         user=claims.subject, action="universalmesh.settings_update",
-        params={"gateways": len(req.gateways), "auto_ask_minutes": req.auto_ask_minutes},
+        params={"gateways": len(req.gateways), "auto_ask_minutes": req.auto_ask_minutes, "allow_dfu": req.allow_dfu},
     ):
         try:
-            state.update([g.model_dump() for g in req.gateways], req.auto_ask_minutes)
+            state.update([g.model_dump() for g in req.gateways], req.auto_ask_minutes, req.allow_dfu)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         except OSError as exc:

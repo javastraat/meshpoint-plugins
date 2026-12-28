@@ -7,7 +7,8 @@ gateways in Meshpoint, under **Networks** in the sidebar:
   Wijks (role, route, signal, last heard) and the registered clients.
 - **Repeaters**: the status page of every WTW repeater: battery, uptime,
   airtime used, packets relayed, dropped and failed, and which Wijks it hears.
-  Other Wijks can be asked too; their page has less in it.
+  Other Wijks can be asked too; their page has less in it. An admin can also
+  reboot a repeater here.
 - **Settings** (admin): the gateways, and how often repeaters are asked.
 - A chip in the topbar: is the gateway online, and how many Wijks it knows.
 
@@ -53,6 +54,7 @@ plugins:
     enabled: true
     auto_ask_minutes: 60        # 0 = never, else 60 or more
     poll_interval_s: 30         # 10 or more
+    allow_dfu: false            # true = show the DFU button too
     gateways:
       - url: http://192.168.1.50
         name: My Wijk           # optional, else the gateway's own name
@@ -70,10 +72,28 @@ The password is stored as plain text in `local.yaml`. It is never sent back to
 the browser, and goes to the gateway over plain HTTP, like when you log in there
 yourself.
 
+## Reboot and DFU
+
+An admin can restart a repeater with **Reboot**. **DFU** puts it into Bluetooth
+update mode; that button is off until you switch it on, on the **Settings** tab.
+In DFU mode the repeater stops relaying and waits for a firmware update over
+Bluetooth, from anyone nearby, until someone updates it or it is power-cycled.
+Only use it with the DFU app ready nearby.
+
+The buttons are there for repeaters whose gateway
+
+- has the same **admin key** as the repeater. You set it on the gateway itself;
+  Meshpoint never gets it;
+- has its username and password on the **Settings** tab;
+- runs UniversalMesh, or UniversalMeshGui from 2026-12-28 or later.
+
+The plugin asks for a confirmation first, sends the command once, and shows the
+answer of the repeater. A repeater with another admin key doesn't answer. Every
+command goes in Meshpoint's audit log.
+
 ## Not in it (yet)
 
-Graphs over time, a map, chat, finding gateways by itself, and rebooting or
-updating repeaters. Status pages are kept in memory: after a restart of
+Graphs over time, a map, chat, and finding gateways by itself. Status pages are kept in memory: after a restart of
 Meshpoint they come back only as far as the gateway still has them.
 
 ## Files
@@ -82,7 +102,7 @@ Meshpoint they come back only as far as the gateway still has them.
 backend/state.py        settings (plugins.universalmesh)
 backend/client.py       HTTP to one gateway
 backend/page_parser.py  status page text -> values
-backend/service.py      the polling, and when to ask over LoRa
+backend/service.py      the polling, when to ask over LoRa, and commands
 backend/routes.py       /api/universalmesh/*
 frontend/               page, topbar chip, styles
 ```

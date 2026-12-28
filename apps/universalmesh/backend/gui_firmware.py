@@ -6,7 +6,8 @@ This puts their answers in the form of UniversalMesh's ``/status``, so that the
 rest of the plugin doesn't have to know the difference.
 
 Asking a Wijk for its status page works the same (``/wijk_page``), but only in
-versions since 2026-12-28. Those say ``pages: true`` in ``/api/wijks``.
+versions since 2026-12-28. Those say ``pages: true`` in ``/api/wijks``, and
+``admin: true`` when they have an admin key for commands to repeaters.
 """
 
 from __future__ import annotations
@@ -20,6 +21,10 @@ def is_gui(wijks: dict) -> bool:
 
 def can_ask(wijks: dict) -> bool:
     return wijks.get("pages") is True
+
+
+def can_command(wijks: dict) -> bool:
+    return wijks.get("admin") is True
 
 
 def _dicts(value: object) -> list[dict]:

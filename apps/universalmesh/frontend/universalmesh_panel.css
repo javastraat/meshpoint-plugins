@@ -41,6 +41,8 @@
 .um-settings h2 { margin: 0 0 4px; font-size: 1rem; }
 .um-settings p { margin: 0 0 12px; font-size: 0.85rem; }
 .um-settings [data-um-add] { width: auto; margin-bottom: 28px; }
+.um-settings select + h2 { margin-top: 28px; }
+.um-check { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer; }
 .um-settings__save { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 24px; }
 .um-gw-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .um-gw-row input { flex: 1 1 200px; }
