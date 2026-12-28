@@ -310,7 +310,8 @@
                 tiles.push(tile('Battery', `${p.battery_percent}%`,
                     p.battery_percent <= 15 ? 'bad' : p.battery_percent <= 35 ? 'warn' : 'good', `${p.battery_mv} mV`));
             } else if (p.no_battery) tiles.push(tile('Battery', 'none'));
-            if (has(p.uptime_sec)) tiles.push(tile('Uptime', duration(p.uptime_sec)));
+            // Status pages give whole minutes, so 0 means "just restarted"
+            if (has(p.uptime_sec)) tiles.push(tile('Uptime', p.uptime_sec < 60 ? '< 1 min' : duration(p.uptime_sec)));
             if (has(p.duty_percent)) {
                 tiles.push(tile('Airtime used', `${p.duty_percent}%`,
                     p.duty_percent >= 90 ? 'bad' : p.duty_percent >= 70 ? 'warn' : '', 'Part of the legal airtime budget of the last hour'));
