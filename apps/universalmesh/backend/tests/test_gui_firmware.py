@@ -85,6 +85,21 @@ class TestGuiFirmware(unittest.TestCase):
         client.status()
         self.assertEqual(_Gui.seen.count("/status"), 1)      # it remembers which firmware it is
 
+    def test_the_gateway_and_other_wijks_are_not_clients(self) -> None:
+        nodes = PAGES["/api/nodes"]["nodes"] + [
+            {"mac": ME.lower(), "last_seen_seconds_ago": 9000}, {"mac": RPT, "last_seen_seconds_ago": 9000}]
+        _Gui.pages = {**PAGES, "/api/nodes": {"nodes": nodes}}
+        raw = GatewayClient(self.url, "admin", "pw").status()
+        self.assertEqual([c["mac"] for c in clean_clients(raw)], [NODE, "DD:00:00:00:00:02"])
+
+    def test_newer_firmware_can_ask(self) -> None:
+        client = GatewayClient(self.url, "admin", "pw")
+        client.status()
+        self.assertEqual((client.is_gui, client.can_ask), (True, False))
+        _Gui.pages = {**PAGES, "/api/wijks": {**PAGES["/api/wijks"], "pages": True}}   # updated in between
+        client.status()
+        self.assertEqual((client.is_gui, client.can_ask), (True, True))
+
     def test_open_for_reading_without_a_login(self) -> None:
         _Gui.locked = False
         self.assertEqual(GatewayClient(self.url).status()["nodeName"], "Shack")

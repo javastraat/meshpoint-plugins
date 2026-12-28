@@ -237,7 +237,7 @@ class TestService(unittest.IsolatedAsyncioTestCase):
         await service.poll_once()
         self.now += service_module.AUTO_ASK_START_DELAY_S + 1
         await service.poll_once()
-        with self.assertRaisesRegex(AskError, "can't ask"):
+        with self.assertRaisesRegex(AskError, "newer firmware"):
             service.ask(RPT)
         snap = service.snapshot()
         self.assertEqual((snap["gateways"][0]["online"], snap["wijks"][0]["can_ask"]), (True, False))

@@ -170,7 +170,7 @@
                 has(s.meshChannel) && `mesh channel ${s.meshChannel}`,
                 s.standaloneCoordinator ? 'standalone, no MQTT' : (s.mqttConnected ? 'MQTT connected' : 'MQTT not connected'),
                 s.clusterMode && (s.clusterName ? `cluster "${s.clusterName}"` : 'cluster on'),
-                known && !g.can_ask && 'UniversalMeshGui firmware',
+                known && g.firmware && `${g.firmware} firmware`,
             ].filter(Boolean);
             const note = g.online ? '' : `<p class="um-error">${esc(g.error || 'Not read yet')}${known
                 ? `. Below is what it said ${esc(ago(g.last_ok_sec))}.` : ''}</p>`;
@@ -271,7 +271,7 @@
 
         _askButton(w) {
             if (!this._isAdmin) return '';
-            if (w.routes.length && !w.can_ask) return '<span class="um-muted">This gateway\'s firmware can\'t ask for it</span>';
+            if (w.routes.length && !w.can_ask) return '<span class="um-muted">The gateway needs newer firmware to ask for it</span>';
             const asking = w.ask?.state === 'asking';
             const off = asking || !w.routes.length || w.cooldown_sec > 0;
             const label = asking ? 'Asking…' : w.cooldown_sec > 0 ? `Ask again in ${w.cooldown_sec} s` : 'Ask now';

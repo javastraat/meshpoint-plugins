@@ -46,11 +46,16 @@ class GatewayClient:
             self._auth = f"Basic {token}"
         self._gui = False            # UniversalMeshGui firmware, found out by status()
         self._gui_system: dict = {}
+        self._gui_can_ask = False
+
+    @property
+    def is_gui(self) -> bool:
+        return self._gui
 
     @property
     def can_ask(self) -> bool:
         """Can this firmware ask a Wijk for its status page?"""
-        return not self._gui
+        return not self._gui or self._gui_can_ask
 
     def status(self) -> dict:
         if self._gui:
@@ -83,6 +88,7 @@ class GatewayClient:
             raise GatewayError("The answer is not from a UniversalMesh gateway")
         nodes = self._json("/api/nodes")
         self._gui_system = self._json("/api/status")
+        self._gui_can_ask = gui_firmware.can_ask(wijks)
         return gui_firmware.to_status(wijks, nodes, self._gui_system)
 
     def overview(self) -> dict:

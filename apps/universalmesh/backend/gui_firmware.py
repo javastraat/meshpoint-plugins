@@ -5,7 +5,8 @@ server has other pages: ``/api/wijks``, ``/api/nodes`` and ``/api/status``.
 This puts their answers in the form of UniversalMesh's ``/status``, so that the
 rest of the plugin doesn't have to know the difference.
 
-It can't ask a Wijk for its status page.
+Asking a Wijk for its status page works the same (``/wijk_page``), but only in
+versions since 2026-12-28. Those say ``pages: true`` in ``/api/wijks``.
 """
 
 from __future__ import annotations
@@ -15,6 +16,10 @@ _ROLES = {1: "COORD", 2: "WTW-GW", 3: "WTW-RPT"}     # as UniversalMesh names th
 
 def is_gui(wijks: dict) -> bool:
     return isinstance(wijks.get("wijks"), list) and "mac" in wijks and "name" in wijks
+
+
+def can_ask(wijks: dict) -> bool:
+    return wijks.get("pages") is True
 
 
 def _dicts(value: object) -> list[dict]:
@@ -45,6 +50,9 @@ def _client(raw: dict) -> dict:
 
 
 def to_status(wijks: dict, nodes: dict, system: dict) -> dict:
+    # Its node table also has the gateway itself and Wijks that it heard nearby
+    others = {str(w.get("mac")).upper() for w in [wijks, *_dicts(wijks.get("wijks"))]}
+    clients = [n for n in _dicts(nodes.get("nodes")) if str(n.get("mac")).upper() not in others]
     lora = wijks.get("lora") if isinstance(wijks.get("lora"), dict) else {}
     return {
         "nodeName": wijks.get("name"), "myMac": wijks.get("mac"),
@@ -55,7 +63,7 @@ def to_status(wijks: dict, nodes: dict, system: dict) -> dict:
         "wifiConnected": system.get("wifi_connected"), "wifiChannel": system.get("channel"),
         "ethConnected": system.get("eth_connected"), "meshChannel": system.get("mesh_channel"),
         "knownWijks": [_wijk(w) for w in _dicts(wijks.get("wijks"))],
-        "activeClients": [_client(n) for n in _dicts(nodes.get("nodes"))],
+        "activeClients": [_client(n) for n in clients],
     }
 
 

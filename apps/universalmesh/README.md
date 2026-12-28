@@ -23,7 +23,7 @@ It works with two firmwares, and finds out by itself which one a gateway has:
 | Firmware | Overview | Repeater status pages |
 |---|---|---|
 | [UniversalMesh](https://github.com/johestephan/UniversalMesh) (PD8JO) | yes | yes |
-| [UniversalMeshGui](https://github.com/javastraat/UniversalMeshGui), ETH Elite LoRa build | yes, without the ESP-NOW counters and messages per client | no, it can't ask for them |
+| [UniversalMeshGui](https://github.com/javastraat/UniversalMeshGui), ETH Elite LoRa build | yes, without the ESP-NOW counters and messages per client | yes, with firmware from 2026-12-28 or later |
 
 Two things with a very different cost:
 

@@ -281,7 +281,7 @@ class UniversalMeshService:
             raise AskError(409, "No gateway that is online knows this Wijk right now")
         routes = [(g, w) for g, w in routes if g.can_ask]
         if not routes:
-            raise AskError(409, "The firmware of this gateway can't ask for status pages")
+            raise AskError(409, "This gateway needs newer firmware to ask for status pages")
         if left := self._cooldown_left(mac):
             raise AskError(429, f"This Wijk was just asked. Try again in {left} seconds")
         free = [g for g, _w in routes if not g.asking]
@@ -382,7 +382,9 @@ class UniversalMeshService:
             since = None if gateway.read_at is None else now - gateway.read_at
             gateways.append({
                 "url": url, "name": gateway.label, "online": gateway.online,
-                "error": gateway.error, "can_ask": gateway.can_ask, "last_ok_sec": None if since is None else int(since),
+                "error": gateway.error, "can_ask": gateway.can_ask,
+                "firmware": "UniversalMeshGui" if getattr(gateway.client, "is_gui", False) else "",
+                "last_ok_sec": None if since is None else int(since),
                 "uptime_sec": None if gateway.uptime_sec is None or since is None
                 else int(gateway.uptime_sec + (since if gateway.online else 0)),
                 "status": gateway.status,
