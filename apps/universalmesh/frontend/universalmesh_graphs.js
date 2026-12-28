@@ -212,7 +212,8 @@
                 data: { datasets: series.map((s, i) => {
                     const colour = css.getPropertyValue(`--um-line-${i + 1}`).trim();
                     return { label: s.label, data: withGaps(s.points), borderColor: colour, backgroundColor: colour, borderWidth: 2,
-                        pointRadius: s.points.length <= 60 ? 3 : 1, pointHoverRadius: 5, pointHitRadius: 12 };
+                        pointRadius: s.points.length <= 60 ? 3 : 1, pointHoverRadius: 5, pointHitRadius: 12,
+                        clip: 8 };       // px past the edge, so that a dot on it is drawn whole
                 }) },
                 options: {
                     umInk: ink.faint,
@@ -220,7 +221,7 @@
                     interaction: { mode: 'nearest', axis: 'x', intersect: false },
                     plugins: {
                         legend: { display: series.length > 1, position: 'bottom', labels: { color: ink.fg, boxWidth: 14, boxHeight: 2 } },
-                        tooltip: { displayColors: series.length > 1, callbacks: {
+                        tooltip: { caretPadding: 8, displayColors: series.length > 1, callbacks: {
                             title: (items) => (items.length ? clock(items[0].parsed.x) : ''),
                             label: (item) => (series.length > 1 ? `${text(item.raw)}  ${item.dataset.label}` : text(item.raw)),
                         } },
