@@ -230,6 +230,26 @@ class TestService(unittest.IsolatedAsyncioTestCase):
         await service.stop()
         self.assertIsNone(service._loop_task)
 
+    async def test_a_gateway_that_cannot_ask_is_never_asked(self) -> None:
+        gui, other = FakeGateway("GUI", [wijk(RPT)]), FakeGateway("UM", [wijk(RPT, hops=2)])
+        gui.can_ask = False
+        service = self.make(gui=gui)
+        await service.poll_once()
+        self.now += service_module.AUTO_ASK_START_DELAY_S + 1
+        await service.poll_once()
+        with self.assertRaisesRegex(AskError, "can't ask"):
+            service.ask(RPT)
+        snap = service.snapshot()
+        self.assertEqual((snap["gateways"][0]["online"], snap["wijks"][0]["can_ask"]), (True, False))
+        self.assertEqual((gui.asked, snap["wijks"][0]["ask"]), ([], None))
+
+        service = self.make(gui=gui, um=other)      # the other one knows the repeater too
+        await service.poll_once()
+        self.assertTrue(service.snapshot()["wijks"][0]["can_ask"])
+        service.ask(RPT)
+        await self.finish(service)
+        self.assertEqual((gui.asked, other.asked), ([], [RPT]))
+
     async def test_new_login_is_used_without_a_restart(self) -> None:
         logins: list[tuple] = []
 

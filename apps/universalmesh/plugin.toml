@@ -1,5 +1,5 @@
 name = "universalmesh"
-version = "0.1.1"
+version = "0.1.2"
 meshpoint_api = 1
 provides = ["service", "routes", "sidebar", "topbar"]
 

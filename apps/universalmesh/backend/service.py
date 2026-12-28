@@ -42,11 +42,11 @@ _MAC = re.compile(r"^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$")
 _STATUS_TEXT = ("version", "nodeName", "myMac", "ip", "channel", "clusterName", "lastEvent")
 _STATUS_NUMBERS = (
     "role", "loraBand", "wifiChannel", "tx", "rx", "loraTx", "loraRx", "lastLoRaRssi",
-    "fwdMesh", "fwdLoRa", "roamingForwarded", "emergency112", "lat", "lon",
+    "fwdMesh", "fwdLoRa", "roamingForwarded", "emergency112", "lat", "lon", "meshChannel",
 )
 _STATUS_FLAGS = (
     "wifiConnected", "mqttConnected", "standaloneCoordinator", "clusterMode",
-    "loraWtwEnabled", "allowRoaming",
+    "loraWtwEnabled", "allowRoaming", "ethConnected",
 )
 
 
@@ -126,6 +126,10 @@ class _Gateway:
     @property
     def online(self) -> bool:
         return self.read_at is not None and self.failures < OFFLINE_AFTER_FAILURES
+
+    @property
+    def can_ask(self) -> bool:
+        return getattr(self.client, "can_ask", True)
 
     @property
     def label(self) -> str:
@@ -222,7 +226,7 @@ class UniversalMeshService:
             gateway.uptime_sec = _number(overview.get("uptimeSec"))
         except GatewayError:
             gateway.uptime_sec = None     # older firmware: the rest still works
-        for wijk in gateway.wijks:
+        for wijk in gateway.wijks if gateway.can_ask else []:
             if wijk["mac"] not in gateway.looked_up:
                 await self._look_up_page(gateway, wijk["mac"])
 
@@ -275,6 +279,9 @@ class UniversalMeshService:
         routes = self._routes(mac)
         if not routes:
             raise AskError(409, "No gateway that is online knows this Wijk right now")
+        routes = [(g, w) for g, w in routes if g.can_ask]
+        if not routes:
+            raise AskError(409, "The firmware of this gateway can't ask for status pages")
         if left := self._cooldown_left(mac):
             raise AskError(429, f"This Wijk was just asked. Try again in {left} seconds")
         free = [g for g, _w in routes if not g.asking]
@@ -323,9 +330,9 @@ class UniversalMeshService:
         if not minutes or now - self._started_at < AUTO_ASK_START_DELAY_S:
             return
         for wijk in self._merged_wijks():
-            if not wijk["is_repeater"] or not wijk["routes"]:
+            if not wijk["is_repeater"] or not wijk["can_ask"]:
                 continue
-            if wijk["routes"][0]["age_sec"] > AUTO_ASK_MAX_WIJK_AGE_S:
+            if next(r["age_sec"] for r in wijk["routes"] if r["can_ask"]) > AUTO_ASK_MAX_WIJK_AGE_S:
                 continue
             page, ask = self._pages.get(wijk["mac"]), self._asks.get(wijk["mac"])
             last = max((x["at"] for x in (page, ask) if x), default=None)
@@ -357,11 +364,12 @@ class UniversalMeshService:
         for mac, wijk in merged.items():
             wijk["routes"] = [
                 {
-                    "gateway": g.label, "hops": w["hops"], "rssi": w["rssi"],
+                    "gateway": g.label, "hops": w["hops"], "rssi": w["rssi"], "can_ask": g.can_ask,
                     "age_sec": int(w["age_sec"] + now - (g.read_at or now)),
                 }
                 for g, w in self._routes(mac)
             ]
+            wijk["can_ask"] = any(r["can_ask"] for r in wijk["routes"])
             page = self._pages.get(mac)
             wijk["is_repeater"] = wijk["role"] == "WTW-RPT" or (
                 not wijk["role"] and bool(page) and "(WTW repeater)" in page["text"].split("\n")[0])
@@ -374,7 +382,7 @@ class UniversalMeshService:
             since = None if gateway.read_at is None else now - gateway.read_at
             gateways.append({
                 "url": url, "name": gateway.label, "online": gateway.online,
-                "error": gateway.error, "last_ok_sec": None if since is None else int(since),
+                "error": gateway.error, "can_ask": gateway.can_ask, "last_ok_sec": None if since is None else int(since),
                 "uptime_sec": None if gateway.uptime_sec is None or since is None
                 else int(gateway.uptime_sec + (since if gateway.online else 0)),
                 "status": gateway.status,

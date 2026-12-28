@@ -166,9 +166,11 @@
             const known = g.last_ok_sec != null;
             const facts = !known ? [] : [
                 GATEWAY_ROLES[s.role], BANDS[s.loraBand], s.version && `v${s.version}`, s.myMac,
-                s.wifiConnected && `Wi-Fi channel ${s.wifiChannel}`,
+                s.ethConnected && 'network cable', s.wifiConnected && `Wi-Fi channel ${s.wifiChannel}`,
+                has(s.meshChannel) && `mesh channel ${s.meshChannel}`,
                 s.standaloneCoordinator ? 'standalone, no MQTT' : (s.mqttConnected ? 'MQTT connected' : 'MQTT not connected'),
-                s.clusterMode && `cluster "${s.clusterName}"`,
+                s.clusterMode && (s.clusterName ? `cluster "${s.clusterName}"` : 'cluster on'),
+                known && !g.can_ask && 'UniversalMeshGui firmware',
             ].filter(Boolean);
             const note = g.online ? '' : `<p class="um-error">${esc(g.error || 'Not read yet')}${known
                 ? `. Below is what it said ${esc(ago(g.last_ok_sec))}.` : ''}</p>`;
@@ -187,7 +189,7 @@
                     ${tile('LoRa received', num(s.loraRx))}
                     ${tile('LoRa sent', num(s.loraTx))}
                     ${tile('Last LoRa signal', s.loraRx ? dbm(s.lastLoRaRssi) : '—')}
-                    ${tile('ESP-NOW in / out', `${num(s.rx)} / ${num(s.tx)}`)}
+                    ${has(s.rx) || has(s.tx) ? tile('ESP-NOW in / out', `${num(s.rx)} / ${num(s.tx)}`) : ''}
                 </div>${this._wijkTable(g)}${this._clientTable(g)}` : ''}
             </section>`;
         }
@@ -269,6 +271,7 @@
 
         _askButton(w) {
             if (!this._isAdmin) return '';
+            if (w.routes.length && !w.can_ask) return '<span class="um-muted">This gateway\'s firmware can\'t ask for it</span>';
             const asking = w.ask?.state === 'asking';
             const off = asking || !w.routes.length || w.cooldown_sec > 0;
             const label = asking ? 'Asking…' : w.cooldown_sec > 0 ? `Ask again in ${w.cooldown_sec} s` : 'Ask now';

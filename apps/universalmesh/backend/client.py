@@ -13,12 +13,19 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import gui_firmware
+
 TIMEOUT_S = 6
 MAX_BYTES = 256 * 1024
 
 
 class GatewayError(Exception):
-    """A request that failed, with a message fit for the page."""
+    """A request that failed, with a message fit for the page.
+    ``code`` is the HTTP status, if the gateway gave one."""
+
+    def __init__(self, message: str, code: int | None = None) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -37,11 +44,50 @@ class GatewayClient:
         if password:
             token = base64.b64encode(f"{username}:{password}".encode()).decode()
             self._auth = f"Basic {token}"
+        self._gui = False            # UniversalMeshGui firmware, found out by status()
+        self._gui_system: dict = {}
+
+    @property
+    def can_ask(self) -> bool:
+        """Can this firmware ask a Wijk for its status page?"""
+        return not self._gui
 
     def status(self) -> dict:
-        return self._json("/status")
+        if self._gui:
+            try:
+                return self._gui_status()
+            except GatewayError as exc:
+                if self._has_no_page(exc):
+                    self._gui = False          # other firmware on it since: look again next time
+                raise
+        try:
+            return self._json("/status")
+        except GatewayError as exc:
+            # A wrong login is not tried on a second page: that counts double for a lockout
+            if not self._has_no_page(exc) and (exc.code != 401 or self._auth):
+                raise
+            try:
+                found = self._gui_status()
+            except GatewayError as gui_exc:
+                raise (exc if self._has_no_page(gui_exc) else gui_exc) from exc
+            self._gui = True
+            return found
+
+    @staticmethod
+    def _has_no_page(exc: GatewayError) -> bool:
+        return exc.code in (404, 500, 501)     # UniversalMeshGui gives 500 for a page it doesn't have
+
+    def _gui_status(self) -> dict:
+        wijks = self._json("/api/wijks")
+        if not gui_firmware.is_gui(wijks):
+            raise GatewayError("The answer is not from a UniversalMesh gateway")
+        nodes = self._json("/api/nodes")
+        self._gui_system = self._json("/api/status")
+        return gui_firmware.to_status(wijks, nodes, self._gui_system)
 
     def overview(self) -> dict:
+        if self._gui:
+            return gui_firmware.uptime(self._gui_system)
         return self._json("/api/telemetry/overview")
 
     def request_page(self, mac: str) -> bool:
@@ -69,14 +115,24 @@ class GatewayClient:
             with _opener.open(request, timeout=TIMEOUT_S) as response:
                 body = response.read(MAX_BYTES + 1)
         except urllib.error.HTTPError as exc:
+            try:
+                no_password_yet = exc.code == 401 and b'"setup"' in exc.read(200)
+            except Exception:  # noqa: BLE001
+                no_password_yet = False
             exc.close()
+            if no_password_yet:
+                raise GatewayError(
+                    "The gateway has no password yet: open its own page and choose one", 401) from exc
             if exc.code == 401:
                 raise GatewayError(
                     "The gateway doesn't accept this login: check it on the Settings tab" if self._auth
-                    else "The gateway wants a login: fill it in on the Settings tab") from exc
+                    else "The gateway wants a login: fill it in on the Settings tab", 401) from exc
+            if exc.code == 429:
+                raise GatewayError(
+                    "Too many wrong passwords, the gateway doesn't accept a login for a moment", 429) from exc
             if exc.code == 404:
-                raise GatewayError("This firmware doesn't have that page (404)") from exc
-            raise GatewayError(f"The gateway answered HTTP {exc.code}") from exc
+                raise GatewayError("This firmware doesn't have that page (404)", 404) from exc
+            raise GatewayError(f"The gateway answered HTTP {exc.code}", exc.code) from exc
         except (TimeoutError, socket.timeout) as exc:
             raise GatewayError("No answer in time") from exc
         except urllib.error.URLError as exc:
