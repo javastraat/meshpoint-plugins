@@ -75,6 +75,14 @@ class TestClient(unittest.TestCase):
         GatewayClient(self.url, "admin", "pw").status()
         self.assertEqual(_Handler.seen[0][3], "Basic " + base64.b64encode(b"admin:pw").decode())
 
+    def test_refused_login_has_its_own_message(self) -> None:
+        _Handler.answer = (401, b"", {})
+        with self.assertRaisesRegex(GatewayError, "wants a login"):
+            GatewayClient(self.url).status()
+        with self.assertRaisesRegex(GatewayError, "doesn't accept") as caught:
+            GatewayClient(self.url, "admin", "geheim").status()
+        self.assertNotIn("geheim", str(caught.exception))
+
     def test_every_failure_is_a_gateway_error(self) -> None:
         cases = {
             "login": (401, b"", {}), "404": (404, b"", {}), "500": (500, b"", {}),

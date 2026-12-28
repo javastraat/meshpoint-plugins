@@ -123,6 +123,7 @@
             else if (button.dataset.umAsk) this._ask(button.dataset.umAsk);
             else if (button.dataset.umAdd !== undefined) this._addRow({}, true);
             else if (button.dataset.umRemove !== undefined) button.closest('.um-gw-row').remove();
+            else if (button.dataset.umNoLogin !== undefined) this._removeLogin(button);
         }
 
         async _refresh() {
@@ -334,6 +335,7 @@
             view.innerHTML = `<form class="panel um-settings">
                 <h2>Gateways</h2>
                 <p class="um-muted">The address of the gateway on your network, for example 192.168.1.50. Leave the name empty to use the gateway's own name.</p>
+                <p class="um-muted">Username and password are only for a gateway that wants a login for its status page. An empty username is "admin".</p>
                 <div data-um-rows></div>
                 <button class="terminal-button" type="button" data-um-add>Add gateway</button>
                 <h2><label for="um-auto">Ask repeaters for their status page</label></h2>
@@ -354,10 +356,25 @@
             row.innerHTML = `
                 <input class="cfg-field__input" data-um-url aria-label="Address" placeholder="192.168.1.50" maxlength="200" autocomplete="off" spellcheck="false" value="${esc(g.url)}">
                 <input class="cfg-field__input" data-um-name aria-label="Name" placeholder="Name (optional)" maxlength="40" autocomplete="off" value="${esc(g.name)}">
-                ${g.has_login ? '<span class="um-muted" title="Set in local.yaml">with login</span>' : ''}
-                <button class="terminal-button" type="button" data-um-remove>Remove</button>`;
+                <button class="terminal-button" type="button" data-um-remove>Remove</button>
+                <div class="um-gw-login">
+                    <input class="cfg-field__input" data-um-user aria-label="Username" placeholder="Username (optional)" maxlength="64" autocomplete="off" spellcheck="false" value="${esc(g.username)}">
+                    <input class="cfg-field__input" data-um-pass type="password" aria-label="Password" placeholder="${g.has_login ? 'Password saved (empty = keep)' : 'Password (optional)'}" maxlength="64" autocomplete="new-password">
+                    ${g.has_login ? '<button class="terminal-button" type="button" data-um-no-login>Remove login</button>' : ''}
+                </div>`;
             this._root.querySelector('[data-um-rows]').appendChild(row);
             if (focus) row.querySelector('input').focus();
+        }
+
+        _removeLogin(button) {
+            const row = button.closest('.um-gw-row');
+            const pass = row.querySelector('[data-um-pass]');
+            row.dataset.removeLogin = '1';
+            row.querySelector('[data-um-user]').value = '';
+            pass.value = '';
+            pass.placeholder = 'Login is removed when you save';
+            button.remove();
+            pass.focus();
         }
 
         async _saveSettings() {
@@ -366,7 +383,12 @@
             const gateways = [...view.querySelectorAll('.um-gw-row')].map((row) => ({
                 url: row.querySelector('[data-um-url]').value.trim(),
                 name: row.querySelector('[data-um-name]').value.trim(),
-            })).filter((g) => g.url || g.name);
+                username: row.querySelector('[data-um-user]').value.trim(),
+                password: row.querySelector('[data-um-pass]').value,
+                // a login typed after "Remove login" is a new one
+                remove_login: !!row.dataset.removeLogin && !row.querySelector('[data-um-pass]').value
+                    && !row.querySelector('[data-um-user]').value.trim(),
+            })).filter((g) => g.url || g.name || g.username || g.password);
             button.disabled = true;
             let message = 'Saved, in use now';
             let ok = true;

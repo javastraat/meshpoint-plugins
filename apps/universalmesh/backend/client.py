@@ -72,7 +72,8 @@ class GatewayClient:
             exc.close()
             if exc.code == 401:
                 raise GatewayError(
-                    "The gateway wants a login: set username and password in local.yaml") from exc
+                    "The gateway doesn't accept this login: check it on the Settings tab" if self._auth
+                    else "The gateway wants a login: fill it in on the Settings tab") from exc
             if exc.code == 404:
                 raise GatewayError("This firmware doesn't have that page (404)") from exc
             raise GatewayError(f"The gateway answered HTTP {exc.code}") from exc

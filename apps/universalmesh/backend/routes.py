@@ -40,6 +40,9 @@ class AskRequest(BaseModel):
 class GatewayEntry(BaseModel):
     name: str = Field(default="", max_length=state.MAX_NAME_LEN)
     url: str = Field(max_length=200)
+    username: str | None = Field(default=None, max_length=state.MAX_LOGIN_LEN)
+    password: str = Field(default="", max_length=state.MAX_LOGIN_LEN, repr=False)   # empty = keep
+    remove_login: bool = False
 
 
 class SettingsUpdate(BaseModel):

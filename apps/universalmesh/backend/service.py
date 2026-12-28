@@ -185,10 +185,12 @@ class UniversalMeshService:
                 del self._gateways[url]
         ordered: dict[str, _Gateway] = {}
         for url, config in wanted.items():
+            login = (config.get("username", ""), config.get("password", ""))
             known = self._gateways.get(url)
             if known is None:
-                known = _Gateway(config, self._client_factory(
-                    url, config.get("username", ""), config.get("password", "")))
+                known = _Gateway(config, self._client_factory(url, *login))
+            elif login != (known.config.get("username", ""), known.config.get("password", "")):
+                known.client = self._client_factory(url, *login)
             known.config = config
             ordered[url] = known
         self._gateways = ordered

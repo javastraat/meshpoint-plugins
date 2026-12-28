@@ -8,11 +8,11 @@
         gateways:
           - name: Wijk-TechInc    # optional, else the gateway's own name
             url: http://192.168.1.50
-            username: admin       # only for a gateway with "lock status page" on
+            username: admin       # only for a gateway that wants a login for its status
             password: secret
 
-The login is never sent to the browser: ``public_dict()`` only says whether
-there is one.
+The Settings tab can set all of this too. The password is never sent to the
+browser: ``public_dict()`` only gives the username and says that there is one.
 """
 
 from __future__ import annotations
@@ -30,6 +30,8 @@ MIN_AUTO_ASK_MINUTES = 60          # every request and answer costs LoRa airtime
 MAX_AUTO_ASK_MINUTES = 7 * 24 * 60
 MAX_GATEWAYS = 16
 MAX_NAME_LEN = 40
+MAX_LOGIN_LEN = 64
+DEFAULT_USERNAME = "admin"         # the gateway's own default
 
 _gateways: list[dict] = []
 _poll_interval_s = DEFAULT_POLL_INTERVAL_S
@@ -100,7 +102,7 @@ def init(config: dict | None) -> None:
             continue
         gateway = {"name": str(entry.get("name") or "").strip()[:MAX_NAME_LEN], "url": url}
         if entry.get("password"):
-            gateway["username"] = str(entry.get("username") or "admin")
+            gateway["username"] = str(entry.get("username") or DEFAULT_USERNAME)
             gateway["password"] = str(entry["password"])
         found.append(gateway)
     _gateways = found
@@ -124,7 +126,8 @@ def auto_ask_minutes() -> int:
 def public_dict() -> dict:
     return {
         "gateways": [
-            {"name": g["name"], "url": g["url"], "has_login": bool(g.get("password"))}
+            {"name": g["name"], "url": g["url"], "has_login": bool(g.get("password")),
+             "username": g["username"] if g.get("password") else ""}
             for g in _gateways
         ],
         "auto_ask_minutes": _auto_ask_minutes,
@@ -134,9 +137,8 @@ def public_dict() -> dict:
 
 
 def update(gateways: list[dict], auto_ask_minutes: int) -> None:
-    """Save from the Settings tab. Raises ValueError for a wrong address.
-    A gateway that keeps its address keeps its login; a new address never
-    gets the login of an old one."""
+    """Save from the Settings tab. Raises ValueError for a wrong entry.
+    See ``_login`` for what happens to the username and password."""
     global _gateways, _auto_ask_minutes
     if len(gateways) > MAX_GATEWAYS:
         raise ValueError(f"at most {MAX_GATEWAYS} gateways")
@@ -150,13 +152,38 @@ def update(gateways: list[dict], auto_ask_minutes: int) -> None:
         if any(g["url"] == url for g in new):
             raise ValueError(f"Gateway {number}: {url} is in the list twice")
         gateway = {"name": str(entry.get("name") or "").strip()[:MAX_NAME_LEN], "url": url}
-        if url in logins:
-            gateway["username"] = logins[url]["username"]
-            gateway["password"] = logins[url]["password"]
+        try:
+            gateway.update(_login(entry, logins.get(url)))
+        except ValueError as exc:
+            raise ValueError(f"Gateway {number}: {exc}") from exc
         new.append(gateway)
     minutes = clamp_auto_ask(int(auto_ask_minutes))
     _persist({"gateways": new, "auto_ask_minutes": minutes})   # first: a failed save changes nothing
     _gateways, _auto_ask_minutes = new, minutes
+
+
+def _login(entry: dict, saved: dict | None) -> dict:
+    """The login to keep for one gateway: ``{}`` or a username and password.
+
+    ``saved`` is the gateway that has this address now, if it has a login. An
+    empty password keeps the saved one, so the browser never needs to know it.
+    A new address has no saved login, so it never gets the one of another
+    device. No username in the request (``None``) keeps the saved one too."""
+    if entry.get("remove_login"):
+        return {}
+    given = entry.get("username")
+    username = str(given or "").strip()
+    password = str(entry.get("password") or "")
+    if ":" in username:
+        raise ValueError("a username can't have a : in it")
+    if password:
+        return {"username": username or DEFAULT_USERNAME, "password": password}
+    if saved:
+        return {"username": saved["username"] if given is None else username or DEFAULT_USERNAME,
+                "password": saved["password"]}
+    if username:
+        raise ValueError("fill in the password too (a new address needs the login again)")
+    return {}
 
 
 def _persist(changes: dict) -> None:

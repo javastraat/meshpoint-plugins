@@ -230,6 +230,24 @@ class TestService(unittest.IsolatedAsyncioTestCase):
         await service.stop()
         self.assertIsNone(service._loop_task)
 
+    async def test_new_login_is_used_without_a_restart(self) -> None:
+        logins: list[tuple] = []
+
+        def factory(url: str, username: str = "", password: str = "") -> FakeGateway:
+            logins.append((url, username, password))
+            return FakeGateway("A", [])
+
+        state.init({"gateways": ["http://a"]})
+        self.addCleanup(state.init, {})
+        service = UniversalMeshService(client_factory=factory)
+        service.reload()
+        service.reload()                       # nothing changed: same client
+        state.init({"gateways": [{"url": "http://a", "username": "u", "password": "p"}]})
+        service.reload()
+        state.init({"gateways": ["http://a"]})
+        service.reload()
+        self.assertEqual(logins, [("http://a", "", ""), ("http://a", "u", "p"), ("http://a", "", "")])
+
 
 if __name__ == "__main__":
     unittest.main()

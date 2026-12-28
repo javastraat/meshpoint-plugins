@@ -49,11 +49,19 @@ plugins:
     gateways:
       - url: http://192.168.1.50
         name: My Wijk           # optional, else the gateway's own name
+        username: admin         # only if the gateway wants a login
+        password: secret
 ```
 
-If the gateway has its status page locked, add `username:` and `password:` to
-that gateway in `local.yaml`. They are never sent to the browser, and go to the
-gateway over plain HTTP, like when you log in there yourself.
+If the gateway wants a login for its status page (*Require Basic Auth for
+Status, Chat & JSON API* in its own settings), fill in the username and password
+on the **Settings** tab. Leave them empty for a gateway without that lock. An
+empty password field keeps the saved password, **Remove login** forgets it, and
+when you change the address you have to give the login again.
+
+The password is stored as plain text in `local.yaml`. It is never sent back to
+the browser, and goes to the gateway over plain HTTP, like when you log in there
+yourself.
 
 ## Not in it (yet)
 

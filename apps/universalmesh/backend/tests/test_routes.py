@@ -64,6 +64,17 @@ class TestRoutes(unittest.TestCase):
             self.assertEqual(self.http.put("/api/universalmesh/settings", json=body).status_code, 500)
         self.service.reload.assert_called_once()
 
+    def test_password_goes_in_but_never_out(self) -> None:
+        entry = {"url": "10.0.0.1", "username": "u", "password": "geheim"}
+        with mock.patch.object(self.state, "_persist"):
+            answer = self.http.put("/api/universalmesh/settings",
+                                   json={"gateways": [entry], "auto_ask_minutes": 60})
+        self.assertEqual(answer.status_code, 200)
+        self.assertEqual(self.state.gateways()[0]["password"], "geheim")
+        for text in (answer.text, self.http.get("/api/universalmesh/settings").text):
+            self.assertNotIn("geheim", text)
+            self.assertIn('"has_login":true', text)
+
 
 if __name__ == "__main__":
     unittest.main()

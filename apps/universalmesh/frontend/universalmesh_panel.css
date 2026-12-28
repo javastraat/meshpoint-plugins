@@ -44,3 +44,5 @@
 .um-settings__save { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 24px; }
 .um-gw-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .um-gw-row input { flex: 1 1 200px; }
+.um-gw-row + .um-gw-row { margin-top: 20px; }
+.um-gw-login { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 8px; }
