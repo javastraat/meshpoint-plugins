@@ -77,3 +77,8 @@ def uptime(system: dict) -> dict:
     if isinstance(ms, bool) or not isinstance(ms, (int, float)):
         return {}
     return {"uptimeSec": ms / 1000}
+
+
+def restarted(before: dict, now: dict) -> bool:
+    old, new = uptime(before).get("uptimeSec"), uptime(now).get("uptimeSec")
+    return old is not None and new is not None and new < old

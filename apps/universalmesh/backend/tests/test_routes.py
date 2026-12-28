@@ -36,6 +36,14 @@ class TestRoutes(unittest.TestCase):
         self.routes.init_routes(None)
         self.assertEqual(self.http.get("/api/universalmesh/status").status_code, 503)
 
+    def test_history(self) -> None:
+        self.service.history = mock.AsyncMock(return_value={"battery": [], "signal": []})
+        self.assertEqual(self.http.get("/api/universalmesh/history?mac=x").json(), {"battery": [], "signal": []})
+        self.service.history.assert_awaited_with("x", 168)
+        self.assertEqual(self.http.get("/api/universalmesh/history?mac=x&hours=2160").status_code, 200)
+        for wrong in ("hours=24", "mac=x&hours=0", "mac=x&hours=2161"):
+            self.assertEqual(self.http.get(f"/api/universalmesh/history?{wrong}").status_code, 422)
+
     def test_ask(self) -> None:
         from plugins.apps.universalmesh.backend.service import AskError
 

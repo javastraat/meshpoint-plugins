@@ -9,6 +9,9 @@ gateways in Meshpoint, under **Networks** in the sidebar:
   airtime used, packets relayed, dropped and failed, and which Wijks it hears.
   Other Wijks can be asked too; their page has less in it. An admin can also
   reboot a repeater here.
+- **Graphs**: battery and signal of one Wijk over 24 hours, 7, 30 or 90 days.
+- **Map**: the gateways and Wijks that have a position, and which ones a gateway
+  hears directly.
 - **Settings** (admin): the gateways, and how often repeaters are asked.
 - A chip in the topbar: is the gateway online, and how many Wijks it knows.
 
@@ -39,6 +42,35 @@ restart, or when the repeater wasn't heard for half an hour.
 
 The status page is text made by the firmware. The plugin takes the values it
 knows from it, and always shows the original text as well.
+
+## Graphs
+
+Everything in the graphs is what the plugin reads anyway, it costs no extra
+airtime. It is kept for 90 days in Meshpoint's own database, and starts on the
+day you install version 0.2.0:
+
+- **Battery**: one value with every status page of a repeater, so as often as
+  repeaters are asked.
+- **Signal at the gateway**: how strong a gateway hears the Wijk, at most every
+  10 minutes. Only while it hears the Wijk directly: over a repeater, the signal
+  is that of the repeater.
+
+In a period of more than a day, values close together are averaged. *Last*,
+*lowest* and *weakest* are always real values. The line stops where nothing was
+heard for a long time.
+
+## Map
+
+The Wijks send their position themselves: fill in the latitude and longitude in
+the settings of the Wijk. Below the map you see which ones have none. The place
+in Amsterdam that the firmware uses when nobody filled in anything (52.3676,
+4.9041) counts as no position. Wijks within 15 metres share one marker.
+
+A gateway with UniversalMeshGui only tells its own position in its settings, so
+the plugin needs its login for that. Without it the gateway is on the map when
+another gateway of yours knows it.
+
+The map uses the tiles that Meshpoint is set to, also the offline map.
 
 ## Enable it
 
@@ -93,8 +125,9 @@ command goes in Meshpoint's audit log.
 
 ## Not in it (yet)
 
-Graphs over time, a map, chat, and finding gateways by itself. Status pages are kept in memory: after a restart of
-Meshpoint they come back only as far as the gateway still has them.
+Chat, and finding gateways by itself. Status pages are kept in memory: after a
+restart of Meshpoint they come back only as far as the gateway still has them.
+The graphs do stay.
 
 ## Files
 
@@ -102,7 +135,8 @@ Meshpoint they come back only as far as the gateway still has them.
 backend/state.py        settings (plugins.universalmesh)
 backend/client.py       HTTP to one gateway
 backend/page_parser.py  status page text -> values
+backend/history.py      battery and signal over time, in Meshpoint's database
 backend/service.py      the polling, when to ask over LoRa, and commands
 backend/routes.py       /api/universalmesh/*
-frontend/               page, topbar chip, styles
+frontend/               page, graphs, map, topbar chip, styles
 ```

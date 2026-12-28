@@ -14,13 +14,14 @@ from __future__ import annotations
 
 def register(reg) -> None:
     from . import routes, state
+    from .history import History
     from .service import UniversalMeshService
 
     state.init(reg.config)
     reg.add_router(routes.router)
 
-    def build(_context) -> UniversalMeshService:
-        return UniversalMeshService()
+    def build(context) -> UniversalMeshService:
+        return UniversalMeshService(history=History(context.pipeline.database))
 
     def wire(service, _context) -> None:
         routes.init_routes(service)

@@ -62,7 +62,7 @@ view — a stale or edited catalog can't smuggle anything in.
 | `reticulum-call` | app | Voice calls over Reticulum -- adds a Call tab to the Reticulum page |
 | `reticulum-browser` | app | Full multi-tab NomadNet browser for Reticulum |
 | `reticulum-dashboard` | app | Standalone live Reticulum activity dashboard (stats, map, peer ticker) |
-| `universalmesh` | app | UniversalMesh gateways over the network -- status, clients, known Wijks and the status page of every WTW repeater |
+| `universalmesh` | app | UniversalMesh gateways over the network -- status, clients, known Wijks, the status page of every WTW repeater, graphs and a map |
 | `raspberry-network` | app | Scan and connect to WiFi networks from the dashboard, no shell needed |
 | `github-dark-theme` | theme | GitHub's dark default (Primer) |
 | `github-light-theme` | theme | GitHub's light default (Primer) |

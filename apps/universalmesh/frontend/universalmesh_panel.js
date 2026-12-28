@@ -1,6 +1,7 @@
 /**
  * UniversalMesh page: Overview (gateways, clients, known Wijks), Repeaters
- * (the status page each one sends over LoRa) and Settings.
+ * (the status page each one sends over LoRa), Graphs and Map (in their own
+ * files, universalmesh_graphs.js and universalmesh_map.js) and Settings.
  *
  * Uses the core look (.lw-*, .stat-card, .panel). The backend gives ages in
  * seconds instead of times, so a wrong clock on the Pi or in the browser does
@@ -67,7 +68,7 @@
             this._isAdmin = window.meshpointIdentity?.role !== 'viewer';   // the server decides, this only hides
             let tab = null;
             try { tab = localStorage.getItem(TAB_KEY); } catch (_e) { /* private mode */ }
-            this._tab = tab === 'repeaters' ? tab : 'overview';
+            this._tab = ['repeaters', 'graphs', 'map'].includes(tab) ? tab : 'overview';
         }
 
         mount(rootEl) {
@@ -77,13 +78,19 @@
                 <header class="lw-panel__head">
                     <h1 class="lw-panel__title">UniversalMesh</h1>
                     <div class="lw-tabs" role="tablist">
-                        ${tab('overview', 'Overview')}${tab('repeaters', 'Repeaters')}${this._isAdmin ? tab('settings', 'Settings') : ''}
+                        ${tab('overview', 'Overview')}${tab('repeaters', 'Repeaters')}${tab('graphs', 'Graphs')}${tab('map', 'Map')}${this._isAdmin ? tab('settings', 'Settings') : ''}
                     </div>
                 </header>
                 <p class="um-error" data-um-error role="status" hidden></p>
                 <div data-um-view="overview"></div>
                 <div data-um-view="repeaters" hidden></div>
+                <div data-um-view="graphs" hidden></div>
+                <div data-um-view="map" hidden></div>
                 <div data-um-view="settings" hidden></div>`;
+            const { Graphs, WijkMap } = window.universalMeshViews;
+            this._graphs = new Graphs(this._view('graphs'), { api, esc, dbm });
+            this._map = new WijkMap(this._view('map'), { esc, ago, hops, dbm,
+                role: (i) => (i.gateway ? GATEWAY_ROLES[i.gateway.status.role] || 'Gateway' : ROLES[i.wijk.role] || i.wijk.role) });
             rootEl.addEventListener('click', (e) => this._onClick(e));
             rootEl.addEventListener('toggle', (e) => {
                 const mac = e.target.dataset?.umRaw;
@@ -115,6 +122,19 @@
             });
             this._root.querySelectorAll('[data-um-view]').forEach((v) => { v.hidden = v.dataset.umView !== tab; });
             if (tab === 'settings') this._loadSettings();
+            this._renderOpenView();
+        }
+
+        /** These two keep their own DOM, and only work while they are visible. */
+        _renderOpenView() {
+            if (!this._data || !this._visible) return;
+            if (this._tab === 'graphs') this._graphs.update(this._data);
+            if (this._tab === 'map') this._map.update(this._data);
+        }
+
+        _goto(mac) {
+            this._setTab('repeaters');
+            this._view('repeaters').querySelector(`[data-um-card="${CSS.escape(mac)}"]`)?.scrollIntoView({ block: 'start' });
         }
 
         _onClick(e) {
@@ -122,7 +142,11 @@
             if (!button) return;
             if (button.dataset.umTab) this._setTab(button.dataset.umTab);
             else if (button.dataset.umAsk) this._ask(button.dataset.umAsk);
-            else if (button.dataset.umCommand) this._command(button.dataset.umMac, button.dataset.umCommand);
+            else if (button.dataset.umGoto) this._goto(button.dataset.umGoto);
+            else if (button.dataset.umGraph) {
+                this._graphs.select(button.dataset.umGraph);
+                this._setTab('graphs');
+            } else if (button.dataset.umCommand) this._command(button.dataset.umMac, button.dataset.umCommand);
             else if (button.dataset.umAdd !== undefined) this._addRow({}, true);
             else if (button.dataset.umRemove !== undefined) button.closest('.um-gw-row').remove();
             else if (button.dataset.umNoLogin !== undefined) this._removeLogin(button);
@@ -153,6 +177,7 @@
             this._view('overview').innerHTML = this._data.gateways.length
                 ? this._data.gateways.map((g) => this._gateway(g)).join('') : this._noGateway();
             this._view('repeaters').innerHTML = this._repeaters();
+            this._renderOpenView();
         }
 
         _noGateway() {
@@ -251,10 +276,10 @@
             const facts = [w.mac, route
                 ? `heard by ${route.gateway} ${ago(route.age_sec)}, ${hops(route.hops)}, ${dbm(route.rssi)}`
                 : 'not known by a gateway that is online'];
-            return `<section class="lw-section"><div class="panel">
+            return `<section class="lw-section" data-um-card="${esc(w.mac)}"><div class="panel">
                 <div class="panel__header um-card__head">
                     <span class="um-card__name">${esc(w.name || 'no name')}</span>
-                    <span class="um-card__ask">${this._askNote(w)}${this._askButton(w)}${this._commandButtons(w)}</span>
+                    <span class="um-card__ask">${this._askNote(w)}${this._askButton(w)}<button class="terminal-button" type="button" data-um-graph="${esc(w.mac)}">Graphs</button>${this._commandButtons(w)}</span>
                 </div>
                 <div class="um-card__body">
                     <p class="um-facts">${facts.map(esc).join(' · ')}</p>

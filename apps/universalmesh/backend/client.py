@@ -48,6 +48,7 @@ class GatewayClient:
         self._gui_system: dict = {}
         self._gui_can_ask = False
         self._gui_can_command = False
+        self._gui_position: tuple | None = None      # None = not asked yet
 
     @property
     def is_gui(self) -> bool:
@@ -94,10 +95,26 @@ class GatewayClient:
         if not gui_firmware.is_gui(wijks):
             raise GatewayError("The answer is not from a UniversalMesh gateway")
         nodes = self._json("/api/nodes")
-        self._gui_system = self._json("/api/status")
+        before, self._gui_system = self._gui_system, self._json("/api/status")
+        self._read_gui_position(before)
         self._gui_can_ask = gui_firmware.can_ask(wijks)
         self._gui_can_command = gui_firmware.can_command(wijks)
-        return gui_firmware.to_status(wijks, nodes, self._gui_system)
+        return {**gui_firmware.to_status(wijks, nodes, self._gui_system),
+                **dict(zip(("lat", "lon"), self._gui_position or ()))}
+
+    def _read_gui_position(self, before: dict) -> None:
+        """This firmware only tells its own position in its settings, and those need a login. Saving them restarts
+        it, so once per start is enough."""
+        if gui_firmware.restarted(before, self._gui_system):
+            self._gui_position = None
+        if not self._auth or self._gui_position is not None:
+            return
+        try:
+            settings = self._json("/api/settings")
+            self._gui_position = (settings.get("lat"), settings.get("lon"))
+        except GatewayError as exc:
+            if exc.code is not None:
+                self._gui_position = ()         # older firmware without that page
 
     def overview(self) -> dict:
         if self._gui:

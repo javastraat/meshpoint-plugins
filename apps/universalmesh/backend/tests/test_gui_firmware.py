@@ -143,6 +143,25 @@ class TestGuiFirmware(unittest.TestCase):
         with self.assertRaisesRegex(GatewayError, "not from a UniversalMesh"):
             GatewayClient(self.url, "admin", "pw").status()
 
+    def test_own_position_comes_from_its_settings_once_per_start(self) -> None:
+        _Gui.pages = {**PAGES, "/api/settings": {"lat": 52.1, "lon": 4.9}}
+        client = GatewayClient(self.url, "admin", "pw")
+        for _ in range(3):
+            status = clean_status(client.status())
+            self.assertEqual((status["lat"], status["lon"]), (52.1, 4.9))
+        self.assertEqual(_Gui.seen.count("/api/settings"), 1)
+        _Gui.pages = {**_Gui.pages, "/api/status": {"uptime_ms": 1000}, "/api/settings": {"lat": 52.2, "lon": 4.9}}
+        self.assertEqual(client.status()["lat"], 52.2)
+
+    def test_no_position_without_a_login_or_with_older_firmware(self) -> None:
+        client = GatewayClient(self.url, "admin", "pw")
+        client.status()
+        self.assertIsNone(clean_status(client.status())["lat"])
+        self.assertEqual(_Gui.seen.count("/api/settings"), 1)
+        _Gui.seen, _Gui.locked = [], False
+        self.assertIsNone(clean_status(GatewayClient(self.url).status())["lat"])
+        self.assertNotIn("/api/settings", _Gui.seen)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -360,7 +360,7 @@
       "id": "universalmesh",
       "kind": "app",
       "path": "apps/universalmesh",
-      "version": "0.1.5",
+      "version": "0.2.0",
       "meshpoint_api": 1,
       "provides": [
         "service",
@@ -368,7 +368,7 @@
         "sidebar",
         "topbar"
       ],
-      "description": "UniversalMesh gateways on your network: status, clients and known Wijks, plus the status page of every WTW repeater (battery, uptime, duty cycle, Wijks heard), asked over LoRa. Can reboot a repeater",
+      "description": "UniversalMesh gateways on your network: status, clients and known Wijks, plus the status page of every WTW repeater (battery, uptime, duty cycle, Wijks heard), asked over LoRa. Graphs of battery and signal, and a map. Can reboot a repeater",
       "author": "Einstein PD2EMC",
       "homepage": "https://github.com/johestephan/UniversalMesh",
       "has_setup": false

@@ -332,6 +332,81 @@ class TestService(unittest.IsolatedAsyncioTestCase):
         service.reload()
         self.assertEqual(logins, [("http://a", "", ""), ("http://a", "u", "p"), ("http://a", "", "")])
 
+    def make_with_history(self, wall: float = 1_800_000_000.0, **gateways: FakeGateway) -> UniversalMeshService:
+        service = self.make(auto=0, **gateways)
+        service._history = mock.AsyncMock()
+        start = self.now
+        service._wall_clock = lambda: wall + self.now - start
+        return service
+
+    async def test_history_is_saved_with_clock_times(self) -> None:
+        fake = FakeGateway("GW", [wijk(RPT), wijk(WIJK, hops=2), wijk(RPT2, rssi=0)])
+        fake.pages[RPT] = {"text": PAGE, "age_sec": 30}
+        service = self.make_with_history(a=fake)
+        await service.poll_once()
+        battery, signal = service._history.add.call_args.args
+        self.assertEqual(battery, [(RPT, 1_800_000_000.0 - 30, 80, 4000)])
+        # over a repeater the signal is that of the repeater, and 0 is "not known"
+        self.assertEqual(signal, [(RPT, "CC:00:00:00:00:01", 1_800_000_000.0 - 5, -80)])
+        service._history.prune.assert_awaited_once()
+
+    async def test_signal_is_saved_every_ten_minutes_and_only_when_heard_again(self) -> None:
+        fake = FakeGateway("GW", [wijk(RPT)])
+        service = self.make_with_history(a=fake)
+        for _ in range(60):                                  # half an hour
+            await service.poll_once()
+            self.now += 30
+        self.assertEqual(service._history.add.await_count, 3)
+        for _ in range(60):
+            fake.wijks[0]["ageSec"] += 30                    # not heard any more
+            await service.poll_once()
+            self.now += 30
+        self.assertEqual(service._history.add.await_count, 3)
+
+    async def test_answer_to_ask_now_is_in_the_history_right_away(self) -> None:
+        service = self.make_with_history(a=FakeGateway("GW", [wijk(RPT)]))
+        await service.poll_once()
+        service.ask(RPT)
+        await self.finish(service)
+        self.assertEqual(len(service._history.add.call_args.args[0]), 1)
+
+    async def test_no_history_without_a_clock_or_with_a_broken_database(self) -> None:
+        service = self.make_with_history(wall=1000.0, a=FakeGateway("GW", [wijk(RPT)]))
+        await service.poll_once()
+        service._history.add.assert_not_awaited()
+        service = self.make_with_history(a=FakeGateway("GW", [wijk(RPT)]))
+        service._history.add.side_effect = OSError("disk full")
+        with self.assertLogs(service_module.logger, "ERROR"):
+            await service.poll_once()
+        self.assertTrue(service.snapshot()["gateways"][0]["online"])
+        service._history = None
+        with self.assertRaises(AskError):
+            await service.history(RPT, 24)
+
+    async def test_history_gives_gateway_names(self) -> None:
+        service = self.make_with_history(a=FakeGateway("GW", [wijk(RPT)]))
+        await service.poll_once()
+        service._history.read.return_value = {
+            "battery": {}, "signal": {"CC:00:00:00:00:01": {"last": 1}, "EE:00:00:00:00:01": {"last": 2}}}
+        found = await service.history(RPT.lower(), 24)
+        self.assertEqual(found["signal"], [{"gateway": "GW", "last": 1}, {"gateway": "EE:00:00:00:00:01", "last": 2}])
+        with self.assertRaises(AskError):
+            await service.history("x", 24)
+
+    async def test_positions(self) -> None:
+        a = FakeGateway("A", [wijk(RPT, lat=52.1, lon=4.9, ageSec=50), wijk(WIJK, lat=52.3676, lon=4.9041)])
+        b = FakeGateway("B", [wijk(RPT, lat=52.2, lon=4.8, ageSec=5), wijk(RPT2, lat=0, lon=0),
+                              wijk("CC:00:00:00:00:01", lat=51.0, lon=5.0)])
+        status = b.status
+        b.status = lambda: {**status(), "myMac": "CC:00:00:00:00:02", "lat": 52.5, "lon": 4.5}  # type: ignore[method-assign]
+        service = self.make(a=a, b=b)
+        await service.poll_once()
+        snap = service.snapshot()
+        self.assertEqual({w["mac"]: w["position"] for w in snap["wijks"]}, {
+            RPT: [52.2, 4.8], RPT2: None, WIJK: None, "CC:00:00:00:00:01": [51.0, 5.0]})
+        # A doesn't tell where it is itself, but B knows it
+        self.assertEqual([g["position"] for g in snap["gateways"]], [[51.0, 5.0], [52.5, 4.5]])
+
 
 if __name__ == "__main__":
     unittest.main()

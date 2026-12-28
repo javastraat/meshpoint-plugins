@@ -14,7 +14,8 @@ LoRa. It is only sent when an admin asks for it, never by itself and never
 twice. The gateway signs it; its admin key is not known here.
 
 All times inside are monotonic, and the page gets ages instead of times: a Pi
-without a clock battery can jump in time after boot.
+without a clock battery can jump in time after boot. Only the history for the
+graphs has clock times, see ``history.py``.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from typing import Any
 
 from . import state
 from .client import GatewayClient, GatewayError
+from .history import CLOCK_IS_SET, History
 from .page_parser import accepted_command, parse_page
 
 logger = logging.getLogger(__name__)
@@ -42,6 +44,9 @@ OFFLINE_AFTER_FAILURES = 2
 PAGE_KEEP_S = 7 * 86400
 COMMANDS = ("reboot", "dfu")
 REPEATER = "WTW-RPT"
+SIGNAL_EVERY_S = 600         # for the graphs, per Wijk and gateway
+PRUNE_EVERY_S = 6 * 3600
+DEFAULT_POSITION = (52.3676, 4.9041)   # what the firmware sends when nobody filled in a position
 
 _MAC = re.compile(r"^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$")
 
@@ -81,6 +86,17 @@ def _mac(value: Any) -> str:
 
 def _entries(value: Any) -> list[dict]:
     return [x for x in value if isinstance(x, dict)][:200] if isinstance(value, list) else []
+
+
+def position(lat: Any, lon: Any) -> list[float] | None:
+    """[lat, lon], or None when it is not a place that somebody filled in."""
+    lat, lon = _number(lat), _number(lon)
+    if lat is None or lon is None or abs(lat) > 90 or abs(lon) > 180:
+        return None
+    for unset in ((0, 0), DEFAULT_POSITION):
+        if abs(lat - unset[0]) < 0.00005 and abs(lon - unset[1]) < 0.00005:
+            return None
+    return [lat, lon]
 
 
 def clean_status(raw: dict) -> dict:
@@ -150,6 +166,7 @@ class UniversalMeshService:
     def __init__(
         self, client_factory: Callable[..., Any] = GatewayClient,
         clock: Callable[[], float] = time.monotonic,
+        history: History | None = None, wall_clock: Callable[[], float] = time.time,
     ) -> None:
         self._client_factory = client_factory
         self._clock = clock
@@ -161,11 +178,22 @@ class UniversalMeshService:
         self._loop_task: asyncio.Task | None = None
         self._wake = asyncio.Event()
         self._started_at = clock()
+        self._history = history
+        self._wall_clock = wall_clock
+        self._new_battery: list[tuple] = []   # (mac, at, percent, mv), not in the history yet
+        self._signal_at: dict[tuple[str, str], float] = {}   # (Wijk, gateway) -> last one in the history
+        self._pruned_at: float | None = None
 
     # -- life cycle ---------------------------------------------------------
 
     async def start(self) -> None:
         self._started_at = self._clock()
+        if self._history:
+            try:
+                await self._history.ensure_schema()
+            except Exception:  # noqa: BLE001 -- no graphs is no reason to stop the rest
+                logger.exception("universalmesh: no history, the database can't be used")
+                self._history = None
         self._sync_gateways()
         self._loop_task = asyncio.create_task(self._run(), name="universalmesh-poll")
 
@@ -216,6 +244,7 @@ class UniversalMeshService:
         await asyncio.gather(*(self._read(g) for g in list(self._gateways.values())))
         self._forget_old_pages()
         self._auto_ask()
+        await self._save_history()
 
     async def _read(self, gateway: _Gateway) -> None:
         try:
@@ -261,11 +290,62 @@ class UniversalMeshService:
         self._pages[mac] = {
             "text": page["text"], "parsed": parse_page(page["text"]), "at": at, "via": gateway.label,
         }
+        parsed = self._pages[mac]["parsed"]
+        if self._history and "battery_percent" in parsed:
+            self._new_battery.append((mac, at, parsed["battery_percent"], parsed["battery_mv"]))
 
     def _forget_old_pages(self) -> None:
         now = self._clock()
         for mac in [m for m, p in self._pages.items() if now - p["at"] > PAGE_KEEP_S]:
             del self._pages[mac]
+
+    # -- history, for the graphs -------------------------------------------
+
+    def _new_signals(self) -> list[tuple]:
+        found = []
+        for gateway in self._gateways.values():
+            own = _mac(gateway.status.get("myMac"))
+            if not own or gateway.failures or gateway.read_at is None:
+                continue
+            for wijk in gateway.wijks:
+                if not wijk["rssi"] or wijk["hops"] is None or wijk["hops"] > 1:
+                    continue
+                heard_at = gateway.read_at - wijk["age_sec"]
+                last = self._signal_at.get((wijk["mac"], own))
+                if (self._clock() - heard_at <= SIGNAL_EVERY_S) if last is None else (heard_at - last >= SIGNAL_EVERY_S):
+                    self._signal_at[wijk["mac"], own] = heard_at
+                    found.append((wijk["mac"], own, heard_at, wijk["rssi"]))
+        return found
+
+    async def _save_history(self) -> None:
+        wall = self._wall_clock()
+        if not self._history or wall < CLOCK_IS_SET:
+            return
+        offset = wall - self._clock()          # monotonic -> clock time
+        battery, self._new_battery = self._new_battery, []
+        signal = self._new_signals()
+        try:
+            if battery or signal:
+                await self._history.add([(mac, at + offset, percent, mv) for mac, at, percent, mv in battery],
+                                        [(mac, own, at + offset, rssi) for mac, own, at, rssi in signal])
+            if self._pruned_at is None or self._clock() - self._pruned_at >= PRUNE_EVERY_S:
+                self._pruned_at = self._clock()
+                await self._history.prune(wall)
+        except Exception:  # noqa: BLE001 -- a full disk must not stop the reading
+            logger.exception("universalmesh: the history could not be saved")
+
+    async def history(self, mac: str, hours: int) -> dict:
+        mac = _mac(mac)
+        if not mac:
+            raise AskError(400, "That is not a Wijk address")
+        if not self._history:
+            raise AskError(503, "There is no history: Meshpoint's database can't be used")
+        found = await self._history.read(mac, hours, self._wall_clock())
+        names = {_mac(g.status.get("myMac")): g.label for g in self._gateways.values()}
+        return {
+            "battery": found["battery"],
+            "signal": [{"gateway": names.get(own, own), **line} for own, line in found["signal"].items()],
+        }
 
     # -- asking (LoRa airtime) ---------------------------------------------
 
@@ -325,6 +405,7 @@ class UniversalMeshService:
                 if page and page["age_sec"] <= self._clock() - sent_at and not accepted_command(page["text"]):
                     self._store_page(gateway, mac, page)
                     ask.update(state="answered")
+                    await self._save_history()
                     return
             ask.update(state="no_answer", error="No answer. It can be out of range or off")
         except GatewayError as exc:
@@ -417,6 +498,21 @@ class UniversalMeshService:
 
     # -- for the page -------------------------------------------------------
 
+    def _positions(self) -> dict[str, list[float]]:
+        """Where the Wijks are: what a gateway says about itself first, else who heard it last."""
+        found: dict[str, tuple[float, list[float]]] = {}
+        for gateway in self._gateways.values():
+            if gateway.read_at is None:
+                continue
+            own, where = _mac(gateway.status.get("myMac")), position(gateway.status.get("lat"), gateway.status.get("lon"))
+            if own and where:
+                found[own] = (float("inf"), where)
+            for wijk in gateway.wijks:
+                where, heard_at = position(wijk["lat"], wijk["lon"]), gateway.read_at - wijk["age_sec"]
+                if where and heard_at > found.get(wijk["mac"], (float("-inf"),))[0]:
+                    found[wijk["mac"]] = (heard_at, where)
+        return {mac: where for mac, (_at, where) in found.items()}
+
     def _merged_wijks(self) -> list[dict]:
         """Every Wijk once, whichever gateways know it."""
         now = self._clock()
@@ -449,6 +545,7 @@ class UniversalMeshService:
 
     def snapshot(self) -> dict:
         now = self._clock()
+        positions = self._positions()
         gateways = []
         for url, gateway in self._gateways.items():
             since = None if gateway.read_at is None else now - gateway.read_at
@@ -459,7 +556,7 @@ class UniversalMeshService:
                 "last_ok_sec": None if since is None else int(since),
                 "uptime_sec": None if gateway.uptime_sec is None or since is None
                 else int(gateway.uptime_sec + (since if gateway.online else 0)),
-                "status": gateway.status,
+                "status": gateway.status, "position": positions.get(_mac(gateway.status.get("myMac"))),
                 "clients": [{**c, "age_sec": int(c["age_sec"] + (since or 0))} for c in gateway.clients],
                 "wijks": [{**w, "age_sec": int(w["age_sec"] + (since or 0))} for w in gateway.wijks],
             })
@@ -468,7 +565,7 @@ class UniversalMeshService:
             page, ask = self._pages.get(wijk["mac"]), self._asks.get(wijk["mac"])
             command = self._commands.get(wijk["mac"])
             wijks.append({
-                **wijk,
+                **wijk, "position": positions.get(wijk["mac"]),
                 "page": None if not page else {
                     "text": page["text"], "parsed": page["parsed"], "via": page["via"],
                     "age_sec": int(now - page["at"]),
